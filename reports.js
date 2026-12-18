@@ -1,0 +1,606 @@
+// SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
+import { fb, SG, state, S, $, $$, repRoute, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
+
+const STAGES = SG.STAGES;
+export const CATS = ["Overview", "Front elevation", "Rear elevation", "Left elevation", "Right elevation", "Roof slopes", "Ridges & hips", "Valleys", "Flashing & penetrations", "Chimney", "Vents & pipe boots", "Gutters & downspouts", "Skylights", "Damage close-ups", "Siding & exterior", "Other"];
+const TEMPLATES = [
+  { t: "Hail impacts on shingles", s: "moderate", d: "Circular bruising and displaced granules consistent with hail impact were observed. Impacts are randomly distributed across the slope, and several expose the underlying mat.", r: "Have a licensed roofing contractor or your insurance adjuster assess the affected slopes for repair or replacement. If you plan to file a claim, share this report with your carrier." },
+  { t: "Wind-lifted or creased shingles", s: "moderate", d: "Shingles show creasing and lifted tabs consistent with wind uplift. Broken seal strips leave these shingles vulnerable to further wind loss and water entry.", r: "Re-seal or replace the affected shingles before the next storm season." },
+  { t: "Missing shingles", s: "severe", d: "One or more shingles are missing, exposing the underlayment or decking to weather.", r: "Replace the missing shingles promptly to prevent water intrusion and decking damage." },
+  { t: "Damaged or loose flashing", s: "moderate", d: "Flashing is lifted, bent, or separated from the adjacent surface. Gaps at flashing are a common source of leaks.", r: "Have the flashing re-secured and sealed by a roofing contractor." },
+  { t: "Granule loss and surface wear", s: "minor", d: "Shingles show general granule loss and surface wear consistent with age and weathering rather than a single storm event.", r: "Monitor the roof and plan for replacement as it approaches the end of its service life." },
+  { t: "Damaged vent or pipe boot", s: "moderate", d: "A roof vent or pipe boot shows cracking, impact damage, or a deteriorated seal around the penetration.", r: "Replace the boot or vent cover and re-seal the penetration." },
+  { t: "Gutter damage or debris", s: "minor", d: "Gutters show dents, sagging, separation, or debris build-up that restricts drainage.", r: "Clean the gutters and repair or re-secure damaged sections so water drains away from the roof edge and foundation." },
+  { t: "Tree contact or overhanging limbs", s: "minor", d: "Branches are in contact with or overhang the roof surface, which can abrade shingles and drop debris into valleys and gutters.", r: "Trim branches back from the roof line." },
+  { t: "Ponding water", s: "moderate", d: "Standing water or staining from repeated ponding was observed on the low-slope surface.", r: "Have drainage and slope evaluated; ponding accelerates membrane wear and can lead to leaks." },
+  { t: "No visible damage", s: "info", d: "No storm damage or significant defects were visible in the aerial imagery of this area.", r: "" },
+];
+const titleCase = s => String(s || "").replace(/\b\w/g, c => c.toUpperCase());
+
+/* ---------- list ---------- */
+let flt = "progress", q = "";
+export function renderReports(el) {
+  const list = state.reports.filter(r => flt === "all" || (flt === "progress" ? (r.stage || 0) < 5 : (r.stage || 0) >= 5))
+    .filter(r => !q || [r.title, r.number, r.site, r.client?.name].join(" ").toLowerCase().includes(q))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const n = k => state.reports.filter(r => k === "all" || (k === "progress" ? (r.stage || 0) < 5 : (r.stage || 0) >= 5)).length;
+  el.innerHTML = `<div class="topline"><h1>Reports</h1><button class="btn pri" id="newRep">${ico("plus")} New report</button></div>
+   <div class="row" style="margin-bottom:14px"><div class="chips">${[["progress", "In progress"], ["done", "Delivered"], ["all", "All"]].map(([k, t]) => `<button class="chip ${flt === k ? "on" : ""}" data-f="${k}">${t}<span class="n">${n(k)}</span></button>`).join("")}</div><span class="spacer"></span><input class="search" id="rq" placeholder="Search reports…" value="${esc(q)}" aria-label="Search reports"></div>
+   ${list.length ? `<div class="rcards">${list.map(r => `<a class="rcard" href="${repRoute(r)}" style="text-decoration:none;color:inherit"><div class="cov" style="${r.coverThumb ? `background-image:url('${esc(r.coverThumb)}')` : ""}">${r.coverThumb ? "" : ico("img") + " No photos yet"}</div>
+    <div class="body"><b>${esc(r.title || "Untitled report")}</b><small>${esc([r.client?.name, (r.site || "").split("\n")[0]].filter(Boolean).join(" · ") || "No client yet")}</small>
+    <div class="bar ${(r.stage || 0) >= 5 ? "ok" : ""}"><i style="width:${Math.round(((r.stage || 0) + 1) / 6 * 100)}%"></i></div>
+    <div class="row"><small>${esc(STAGES[r.stage || 0].t)}</small><span class="spacer"></span>${r.photoCount ? `<small>${r.photoCount} photos</small>` : ""}<span class="pill ${r.shared ? "live" : ""}">${r.shared ? (r.published ? "Shared" : "Progress shared") : "Private"}</span></div></div></a>`).join("")}</div>`
+    : `<div class="card"><div class="empty"><b>${state.reports.length ? "Nothing here" : "No reports yet"}</b>${state.reports.length ? "Try another filter." : "Start a report from a scheduled inspection, or tap “New report”."}</div></div>`}`;
+  el.onclick = e => { const f = e.target.closest("[data-f]"); if (f) { flt = f.dataset.f; renderReports(el); } if (e.target.closest("#newRep")) pickJob(); };
+  $("#rq").oninput = e => { q = e.target.value.toLowerCase(); const pos = e.target.selectionStart; renderReports(el); const i = $("#rq"); i.focus(); i.setSelectionRange(pos, pos); };
+}
+function pickJob() {
+  const jobs = state.jobs.filter(j => !state.reports.some(r => r.jobId === j.id) && j.status !== "cancelled").sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 12);
+  if (!jobs.length) return newReportFor(null);
+  modal({ title: "New report", body: `<p style="margin:0 0 10px">Which job is this report for?</p><div class="linked">${jobs.map(j => `<button class="lk" data-j="${esc(j.id)}">${ico("cal")}<span class="grow"><b>${esc(j.title)}</b><br><small class="sub">${esc([fmtD(j.date), j.client?.name].filter(Boolean).join(" · "))}</small></span></button>`).join("")}</div>`,
+    foot: `<button class="btn" id="blank">Start without a job</button>`,
+    onMount: (ov, close) => { ov.onclick = e => { const b = e.target.closest("[data-j]"); if (b) { close(); newReportFor(state.jobs.find(j => j.id === b.dataset.j)); } if (e.target.closest("#blank")) { close(); newReportFor(null); } if (e.target === ov || e.target.closest("[data-close]")) close(); }; } });
+}
+export async function newReportFor(job) {
+  const existing = job && state.reports.find(r => r.jobId === job.id); if (existing) { location.hash = repRoute(existing); return; }
+  const t = today(), svc = job?.service || "";
+  const r = { id: uid(), token: token(), jobId: job?.id || "", number: nextNum("RPT", state.reports), title: svc ? titleCase(svc.replace(/\breport\b/i, "").trim()) + " Report" : "Roof Inspection Report",
+    client: job ? clone(job.client) : blankClient(), site: job?.site || "", inspectionDate: job?.date || t, expectedDate: SG.addDays(job?.date || t, 2),
+    stage: job?.status === "completed" ? 1 : 0, stageNote: "", stageLog: { 0: t, ...(job?.status === "completed" ? { 1: t } : {}) }, shared: false, published: false,
+    condition: "", summary: "", recommendations: "", details: [{ k: "Roof type", v: "" }, { k: "Approximate roof age", v: "" }, { k: "Stories", v: "" }, { k: "Weather at time of flight", v: "" }, { k: "Remote pilot", v: S().pilot || "" }, { k: "Aircraft", v: S().aircraft || "" }],
+    sections: SG.defaultSections(), findings: [], files: [], links: [], docIds: job ? state.docs.filter(d => d.jobId === job.id).map(d => d.id) : [], coverPhotoId: "", photoCount: 0, coverThumb: "", createdAt: Date.now(), updatedAt: Date.now() };
+  try { await fb.put("reports/" + r.id, r); state.reports.push(r); location.hash = repRoute(r); } catch (e) { toast("Couldn’t create the report — check your connection"); }
+}
+
+/* ---------- upload queue (kept while you move between tabs) ---------- */
+const queues = {}; // rid -> [{id,name,size,p,state,err}]
+function toJpeg(bm, max, qual) {
+  const sc = Math.min(1, max / Math.max(bm.width, bm.height)), cv = document.createElement("canvas");
+  cv.width = Math.round(bm.width * sc); cv.height = Math.round(bm.height * sc);
+  const cx = cv.getContext("2d"); cx.imageSmoothingQuality = "high"; cx.drawImage(bm, 0, 0, cv.width, cv.height);
+  return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error("encode")), "image/jpeg", qual));
+}
+function enqueue(rid, files, startOrder, category, onDone) {
+  const qq = queues[rid] = (queues[rid] || []).filter(x => x.state !== "done");
+  const sorted = [...files].filter(f => f.size).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  sorted.forEach((f, i) => qq.push({ id: uid() + i, file: f, name: f.name, size: f.size, p: 0, state: "waiting", order: startOrder + i, category }));
+  const run = async () => {
+    for (;;) {
+      const it = qq.find(x => x.state === "waiting"); if (!it) return;
+      it.state = "working"; drawQueue(rid);
+      try { await uploadOne(rid, it); it.state = "done"; it.p = 1; it.file = null; }
+      catch (e) { console.error(e); it.state = "error"; it.err = e.message === "read" ? "Can’t open this file type — export it as JPEG or PNG" : "Upload failed — tap Retry"; }
+      drawQueue(rid); if (!qq.some(x => x.state === "waiting" || x.state === "working")) onDone && onDone();
+    }
+  };
+  const active = qq.filter(x => x.state === "working").length;
+  for (let i = active; i < 3; i++) run();
+  drawQueue(rid);
+}
+async function uploadOne(rid, it) {
+  const f = it.file, pid = it.id.replace(/[^a-z0-9]/gi, ""), ext = ((f.name.match(/\.([a-z0-9]{2,5})$/i) || [])[1] || "jpg").toLowerCase();
+  let bm; try { bm = await createImageBitmap(f); } catch (e) { throw new Error("read"); }
+  const w = bm.width, h = bm.height; const web = await toJpeg(bm, 2400, .86), th = await toJpeg(bm, 520, .8); bm.close && bm.close();
+  const sizes = [f.size, web.size, th.size], tot = sizes.reduce((a, b) => a + b, 0), done = [0, 0, 0];
+  const pr = i => v => { done[i] = v * sizes[i]; it.p = done.reduce((a, b) => a + b, 0) / tot; drawQueue(rid, true); };
+  const base = `reports/${rid}/`, paths = [`${base}orig/${pid}.${ext}`, `${base}web/${pid}.jpg`, `${base}thumb/${pid}.jpg`];
+  const [origUrl, webUrl, thumbUrl] = await Promise.all([fb.upload(paths[0], f, f.type || "image/jpeg", pr(0)), fb.upload(paths[1], web, "image/jpeg", pr(1)), fb.upload(paths[2], th, "image/jpeg", pr(2))]);
+  await fb.put(`reports/${rid}/photos/${pid}`, { id: pid, name: f.name, size: f.size, type: f.type, w, h, origUrl, webUrl, thumbUrl, paths, caption: "", category: it.category || "", featured: false, hidden: false, order: it.order, takenAt: f.lastModified || 0, createdAt: Date.now() });
+}
+function drawQueue(rid, light) {
+  const box = document.getElementById("queue"); if (!box || box.dataset.rid !== rid) return;
+  const qq = queues[rid] || [], active = qq.filter(x => x.state !== "done");
+  const doneN = qq.filter(x => x.state === "done").length, errN = qq.filter(x => x.state === "error").length;
+  if (light && box.children.length) { qq.forEach(x => { const b = box.querySelector(`[data-q="${x.id}"] i`); if (b) b.style.width = Math.round(x.p * 100) + "%"; }); return; }
+  box.innerHTML = qq.length && (active.length || errN) ? `<div class="row" style="margin-bottom:4px"><b>Uploading ${doneN} of ${qq.length}</b><span class="spacer"></span>${errN ? `<button class="btn sm" id="qRetry">Retry ${errN} failed</button>` : ""}<button class="btn sm ghost" id="qClear">Hide finished</button></div>
+   ${qq.filter(x => x.state !== "done").slice(0, 40).map(x => `<div class="qrow" data-q="${x.id}"><span class="name">${esc(x.name)}${x.err ? ` — <span style="color:var(--bad)">${esc(x.err)}</span>` : ""}</span><div class="bar"><i style="width:${Math.round(x.p * 100)}%"></i></div><small>${x.state === "waiting" ? "waiting" : x.state === "error" ? "failed" : Math.round(x.p * 100) + "%"}</small></div>`).join("")}` : "";
+}
+
+/* ---------- report editor ---------- */
+let ctx = null; // {id, R, photos, unsub, tab, sel:Set, cat}
+export function renderReport(el, id, tab, opts = {}) {
+  const base = state.reports.find(r => r.id === id);
+  if (!base) { el.innerHTML = state.ready.reports ? `<div class="card"><div class="empty"><b>Report not found</b><a href="#/reports">Back to reports</a></div></div>` : `<div class="empty">Loading…</div>`; return; }
+  if (!ctx || ctx.id !== id) {
+    ctx?.unsub?.();
+    ctx = { id, R: clone(base), photos: [], tab: tab || "overview", sel: new Set(), cat: "all", loaded: false, base: opts.base || `#/reports/${id}`, home: opts.home || "#/reports", embedded: !!opts.embedded };
+    ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
+    window._leave = () => { saveRep.flush(); publishSoon.flush(); ctx?.unsub?.(); ctx = null; };
+  }
+  if (tab) ctx.tab = tab;
+  const R = ctx.R;
+  el.innerHTML = `<div class="topline">${ctx.embedded ? "" : `<a class="btn ghost" href="#/reports">${ico("back")} Reports</a>`}<span class="spacer"></span><span class="sub" id="rState">Saved</span>
+    <button class="btn" id="rPdf">${ico("dl")} PDF</button><button class="btn" id="rView" ${R.shared ? "" : "hidden"}>${ico("eye")} Client view</button><button class="btn pri" id="rShare">${ico("link")} Share</button><button class="icon-btn" id="rMore" aria-label="More">${ico("more")}</button></div>
+   <div class="card card-b">
+    <input class="in" id="rTitle" value="${esc(R.title)}" aria-label="Report title" style="font-size:22px;font-weight:700;border-color:transparent;background:none;padding-left:0">
+    <div class="sub" id="rSub"></div>
+    <div class="stepper" style="margin-top:14px" id="stepper"></div>
+    <div class="grid3" style="margin-top:14px"><label class="f">Expected delivery<input type="date" data-r="expectedDate" value="${esc(R.expectedDate || "")}"></label><label class="f" style="grid-column:span 2">Message to client on the progress page <small>(optional)</small><input data-r="stageNote" value="${esc(R.stageNote || "")}" placeholder="e.g. Flight went great — expect your report by Friday."></label></div>
+   </div>
+   <div class="tabs" id="rTabs"></div><div id="tab"></div>`;
+  drawHeadBits(); drawTab();
+  el.oninput = e => { const t = e.target; if (t.id === "rTitle") { R.title = t.value; change(); } if (t.dataset.r && t.closest("#tab") === null) { R[t.dataset.r] = t.value; change(); } };
+  el.onclick = e => {
+    const s = e.target.closest("[data-stage]"); if (s) return setStage(+s.dataset.stage);
+    const tb = e.target.closest("[data-tab]"); if (tb) { ctx.tab = tb.dataset.tab; history.replaceState(null, "", `${ctx.base}/${ctx.tab}`); drawHeadBits(); drawTab(); return; }
+    if (e.target.closest("#rShare")) { ctx.tab = "share"; history.replaceState(null, "", `${ctx.base}/share`); drawHeadBits(); drawTab(); return; }
+    if (e.target.closest("#rView")) return window.open(reportLink(R.token), "_blank", "noopener");
+    if (e.target.closest("#rPdf")) return pdfModal();
+    const mb = e.target.closest("#rMore"); if (mb) menu(mb, [{ label: "Duplicate details into a new report", fn: duplicateRep }, R.jobId && !ctx.embedded && state.jobs.some(j => j.id === R.jobId) ? { label: "Open the job", fn: () => { location.hash = "#/jobs/" + R.jobId; } } : null, "hr", { label: "Delete report…", danger: true, fn: deleteRep }].filter(Boolean));
+  };
+}
+function syncMeta() { // keep list-card info current
+  const R = ctx.R, vis = ctx.photos.filter(p => !p.hidden), cov = ctx.photos.find(p => p.id === R.coverPhotoId) || vis.find(p => p.featured) || vis[0] || ctx.photos[0];
+  const pc = ctx.photos.length, ct = cov?.thumbUrl || "";
+  if (R.photoCount !== pc || R.coverThumb !== ct) { R.photoCount = pc; R.coverThumb = ct; change(); }
+}
+function drawHeadBits() {
+  if (!ctx) return; const R = ctx.R;
+  const sub = $("#rSub"); if (sub) sub.textContent = [R.number, R.client?.name, (R.site || "").split("\n")[0], R.inspectionDate && "Inspected " + fmtD(R.inspectionDate)].filter(Boolean).join(" · ");
+  const st = $("#stepper"); if (st) st.innerHTML = STAGES.map((s, i) => `<button class="step ${i < (R.stage || 0) ? "done" : ""} ${i === (R.stage || 0) ? "cur" : ""}" data-stage="${i}" title="${esc(s.c)}">${esc(s.t)}${R.stageLog?.[i] && i <= R.stage ? `<small style="font-weight:500">${fmtD(R.stageLog[i])}</small>` : ""}</button>`).join("");
+  const tabs = $("#rTabs"); const n = ctx.photos.length, hid = ctx.photos.filter(p => p.hidden).length;
+  if (tabs) tabs.innerHTML = [["overview", "Overview"], ["photos", "Photos", n], ["pages", "Report pages", (R.sections || []).length], ["findings", "Findings", (R.findings || []).length], ["files", "Files & links", (R.files || []).length + (R.links || []).length], ["share", "Share" + (R.shared ? " · on" : "")]]
+    .map(([k, t, c]) => `<button data-tab="${k}" class="${ctx.tab === k ? "on" : ""}">${t}${c ? `<span class="n">${c}</span>` : ""}</button>`).join("");
+  const v = $("#rView"); if (v) v.hidden = !R.shared;
+}
+const setState = t => { const s = $("#rState"); if (s) s.textContent = t; };
+const saveRep = debounce(async () => {
+  if (!ctx) return; const R = ctx.R; R.updatedAt = Date.now();
+  try { setState("Saving…"); await fb.put("reports/" + R.id, R); const i = state.reports.findIndex(x => x.id === R.id); if (i >= 0) state.reports[i] = clone(R); setState("Saved"); }
+  catch (e) { setState("Not saved — check connection"); }
+}, 700);
+const publishSoon = debounce(async () => {
+  if (!ctx || !ctx.R.shared) return;
+  try { await publishReport(ctx.R, ctx.photos); ctx.R.publishedAt = Date.now(); saveRep(); const ps = $("#pubState"); if (ps) ps.textContent = "Client page updated just now"; }
+  catch (e) { if (e.code === "too-big") toast("Too many photos to show on one client page — hide some, or split the report"); else toast("Couldn’t update the client page — check your connection"); }
+}, 2500);
+function change(pub = true) { setState("Unsaved changes…"); saveRep(); if (pub && ctx?.R.shared) publishSoon(); }
+
+async function setStage(i) {
+  const R = ctx.R; if (i === R.stage) return;
+  R.stage = i; R.stageLog = R.stageLog || {}; for (let k = 0; k <= i; k++) if (!R.stageLog[k]) R.stageLog[k] = today();
+  for (const k of Object.keys(R.stageLog)) if (+k > i) delete R.stageLog[k];
+  if (i === 5 && !R.deliveredDate) R.deliveredDate = today();
+  drawHeadBits(); change();
+  if (i === 5 && !R.published) {
+    if (await confirmBox("Report delivered — share it now?", "This turns on the client link with the full report: photos, findings and downloads. You can turn it off any time.", "Share full report")) { await setShare("full"); }
+  } else if (R.shared) toast(`Client progress updated: ${STAGES[i].t}`);
+}
+
+/* ---------- tabs ---------- */
+function drawTab() {
+  if (!ctx) return; drawHeadBits(); const box = $("#tab"); if (!box) return;
+  ({ overview: tabOverview, pages: tabPages, photos: tabPhotos, findings: tabFindings, files: tabFiles, share: tabShare }[ctx.tab] || tabOverview)(box);
+}
+function tabOverview(box) {
+  const R = ctx.R, conds = Object.entries(SG.COND);
+  box.innerHTML = `<div class="cols">
+   <section class="card card-b" style="display:flex;flex-direction:column;gap:14px">
+    <div><div class="sub" style="font-weight:600;margin-bottom:6px">Overall condition</div><div class="chips" id="cond">${conds.map(([k, c]) => `<button class="chip ${R.condition === k ? "on" : ""}" data-cond="${k}" style="${R.condition === k ? `background:${c.c};border-color:${c.c}` : ""}">${c.t}</button>`).join("")}</div></div>
+    <label class="f">Summary <small>— the first thing your client reads</small><textarea data-o="summary" rows="7" placeholder="Plain-language overview: what was inspected, the overall condition, and the most important findings.">${esc(R.summary || "")}</textarea></label>
+    <label class="f">Recommendations <small>(optional)</small><textarea data-o="recommendations" rows="4" placeholder="Next steps for the homeowner, contractor or adjuster.">${esc(R.recommendations || "")}</textarea></label>
+   </section>
+   <section style="display:flex;flex-direction:column;gap:14px">
+    <div class="card card-b"><h3 style="margin-bottom:10px">Property & client</h3><div class="grid2">
+     <label class="f full">Property address<textarea data-o="site" rows="2">${esc(R.site || "")}</textarea></label>
+     <label class="f">Client<input data-o="client.name" list="clientList" autocomplete="off" value="${esc(R.client?.name || "")}"></label><label class="f">Company / attention<input data-o="client.company" value="${esc(R.client?.company || "")}"></label>
+     <label class="f">Email<input type="email" data-o="client.email" value="${esc(R.client?.email || "")}"></label><label class="f">Phone<input type="tel" data-o="client.phone" value="${esc(R.client?.phone || "")}"></label>
+     <label class="f">Inspection date<input type="date" data-o="inspectionDate" value="${esc(R.inspectionDate || "")}"></label><label class="f">Report number<input data-o="number" value="${esc(R.number || "")}"></label>
+    </div>${clientDatalist()}</div>
+    <div class="card card-b"><div class="row" style="margin-bottom:10px"><h3 style="margin-right:auto">Inspection details</h3><button class="btn sm" id="detAdd">${ico("plus")} Add line</button></div>
+     <div id="dets" style="display:flex;flex-direction:column;gap:6px">${(R.details || []).map((d, i) => `<div class="row" data-di="${i}" style="flex-wrap:nowrap"><input class="in" data-dk="k" value="${esc(d.k)}" style="flex:0 0 40%" aria-label="Label"><input class="in" data-dk="v" value="${esc(d.v)}" aria-label="Value"><button class="icon-btn" data-ddel aria-label="Remove">${ico("x")}</button></div>`).join("")}</div>
+     <p class="mini">Blank lines are left off the report.</p></div>
+    <div class="card card-b"><details><summary style="cursor:pointer;font-weight:600">Scope & limitations text</summary><label class="f" style="margin-top:10px"><textarea data-o="disclaimer" rows="6">${esc(R.disclaimer ?? S().reportDisclaimer)}</textarea></label><button class="btn sm ghost" id="discReset">Reset to default</button></details></div>
+   </section></div>`;
+  box.oninput = e => {
+    const t = e.target;
+    if (t.dataset.o) { const ks = t.dataset.o.split("."); let o = R; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = t.value; change(); if (["number", "site", "client.name", "inspectionDate"].includes(t.dataset.o)) drawHeadBits(); }
+    const dr = t.closest("[data-di]"); if (dr && t.dataset.dk) { R.details[+dr.dataset.di][t.dataset.dk] = t.value; change(); }
+  };
+  box.onchange = e => { if (e.target.dataset.o === "client.name") { const c = findClient(e.target.value); if (c) { R.client = { ...c, ...Object.fromEntries(Object.entries(R.client).filter(([, v]) => v)) }; delete R.client.t; change(); tabOverview(box); } } };
+  box.onclick = e => {
+    const c = e.target.closest("[data-cond]"); if (c) { R.condition = R.condition === c.dataset.cond ? "" : c.dataset.cond; change(); return tabOverview(box); }
+    if (e.target.closest("#detAdd")) { R.details.push({ k: "", v: "" }); change(); tabOverview(box); $$("#dets [data-dk=k]").at(-1).focus(); }
+    const dd = e.target.closest("[data-ddel]"); if (dd) { R.details.splice(+dd.closest("[data-di]").dataset.di, 1); change(); tabOverview(box); }
+    if (e.target.closest("#discReset")) { R.disclaimer = S().reportDisclaimer; change(); tabOverview(box); }
+  };
+}
+
+/* photos */
+const savePhoto = (() => { const t = {}; return (p, now) => { clearTimeout(t[p.id]); const go = async () => { try { await fb.put(`reports/${ctx.id}/photos/${p.id}`, p); if (ctx.R.shared) publishSoon(); } catch (e) { toast("Couldn’t save the photo change"); } }; if (now) return go(); t[p.id] = setTimeout(go, 600); }; })();
+function catsInUse() { const s = new Set(CATS); ctx.photos.forEach(p => p.category && s.add(p.category)); return [...s]; }
+function tabPhotos(box) {
+  const R = ctx.R, ps = ctx.photos, cat = ctx.cat;
+  const shown = ps.filter(p => cat === "all" || (cat === "_none" ? !p.category : cat === "_hidden" ? p.hidden : p.category === cat));
+  const counts = {}; ps.forEach(p => { if (p.category) counts[p.category] = (counts[p.category] || 0) + 1; });
+  const unc = ps.filter(p => !p.category).length, hid = ps.filter(p => p.hidden).length;
+  for (const id of [...ctx.sel]) if (!ps.some(p => p.id === id)) ctx.sel.delete(id);
+  const sel = ctx.sel;
+  box.innerHTML = `<div class="drop" id="drop"><b>Drop photos here</b>or <label class="btn sm pri" style="margin:6px 4px 0">${ico("up")} Choose photos<input type="file" id="pIn" accept="image/*" multiple hidden></label>
+    <div class="row" style="justify-content:center;margin-top:10px;font-size:13px">Put new uploads in <select class="in" id="upCat" style="width:auto;min-height:32px;font-size:13px"><option value="">No category</option>${catsInUse().map(c => `<option ${ctx.upCat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+    <p class="mini">Full-resolution originals are kept for download; the report uses a sharp web copy. JPEG, PNG and WebP work best.</p><div class="queue" id="queue" data-rid="${ctx.id}"></div></div>
+   ${ps.length ? `<div class="row" style="margin:16px 0 10px"><div class="chips"><button class="chip ${cat === "all" ? "on" : ""}" data-cat="all">All<span class="n">${ps.length}</span></button>${Object.entries(counts).map(([c, n]) => `<button class="chip ${cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${n}</span></button>`).join("")}${unc ? `<button class="chip ${cat === "_none" ? "on" : ""}" data-cat="_none">No category<span class="n">${unc}</span></button>` : ""}${hid ? `<button class="chip ${cat === "_hidden" ? "on" : ""}" data-cat="_hidden">Hidden<span class="n">${hid}</span></button>` : ""}</div>
+    <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button><button class="btn sm" id="sortBtn">Sort…</button></div>
+    ${sel.size ? `<div class="bulk"><b>${sel.size} selected</b><select class="in" id="bCat"><option value="">Set category…</option>${catsInUse().map(c => `<option>${esc(c)}</option>`).join("")}<option value="_new">New category…</option></select>
+     <button class="btn sm" id="bHide">Hide from client</button><button class="btn sm" id="bShow">Show to client</button>${(R.findings || []).length ? `<select class="in" id="bFind"><option value="">Add to finding…</option>${R.findings.map((f, i) => `<option value="${esc(f.id)}">${i + 1}. ${esc(f.title || "Finding")}</option>`).join("")}</select>` : ""}
+     <span class="spacer"></span><button class="btn sm danger" id="bDel">Delete</button><button class="btn sm" id="bClr">Done</button></div>` : ""}
+    <div class="pgrid" id="pgrid">${shown.map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}" draggable="${cat === "all"}"><input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} aria-label="Select photo"><img loading="lazy" src="${esc(p.thumbUrl)}" alt="${esc(p.caption || p.name)}">
+     <div class="tags">${p.id === R.coverPhotoId ? "<span>Cover</span>" : ""}${p.hidden ? '<span class="hid">Hidden</span>' : ""}${(R.findings || []).some(f => (f.photoIds || []).includes(p.id)) ? "<span>Finding</span>" : ""}</div>
+     <div class="cap"><b>${ps.indexOf(p) + 1}</b> ${esc(p.caption || p.category || p.name)}</div></div>`).join("")}</div>` : ctx.loaded ? `<div class="empty"><b>No photos yet</b>Upload the inspection photos to start building the report.</div>` : `<div class="empty">Loading photos…</div>`}`;
+  drawQueue(ctx.id);
+  const drop = $("#drop");
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); drop.classList.add("over"); } }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, () => drop.classList.remove("over")));
+  drop.addEventListener("drop", e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); startUpload(e.dataTransfer.files); });
+  $("#pIn").onchange = e => { startUpload(e.target.files); e.target.value = ""; };
+  $("#upCat").onchange = e => ctx.upCat = e.target.value;
+  box.onclick = async e => {
+    const c = e.target.closest("[data-cat]"); if (c) { ctx.cat = c.dataset.cat; return tabPhotos(box); }
+    const ph = e.target.closest("[data-p]");
+    if (ph) {
+      const id = ph.dataset.p;
+      if (e.target.classList.contains("sel") || sel.size) {
+        if (e.shiftKey && ctx.lastSel) { const ids = shown.map(p => p.id), a = ids.indexOf(ctx.lastSel), b = ids.indexOf(id); ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(x => sel.add(x)); }
+        else sel.has(id) ? sel.delete(id) : sel.add(id);
+        ctx.lastSel = id; return tabPhotos(box);
+      }
+      return lightbox(id, shown.map(p => p.id));
+    }
+    if (e.target.closest("#selAll")) { if (shown.every(p => sel.has(p.id)) && sel.size) sel.clear(); else shown.forEach(p => sel.add(p.id)); return tabPhotos(box); }
+    if (e.target.closest("#bClr")) { sel.clear(); return tabPhotos(box); }
+    if (e.target.closest("#bHide") || e.target.closest("#bShow")) { const h = !!e.target.closest("#bHide"); await fb.putMany([...sel].map(id => ctx.photos.find(p => p.id === id)).filter(Boolean).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, hidden: h } }))); toast(h ? "Hidden from the client page" : "Shown on the client page"); sel.clear(); if (ctx.R.shared) publishSoon(); return; }
+    if (e.target.closest("#bDel")) { const n = sel.size; if (!await confirmBox(`Delete ${n} photo${n > 1 ? "s" : ""}?`, "The photos and their original files are removed permanently.", "Delete", true)) return; await deletePhotos([...sel]); sel.clear(); toast(`Deleted ${n} photo${n > 1 ? "s" : ""}`); return; }
+    const sb = e.target.closest("#sortBtn"); if (sb) menu(sb, [{ label: "Sort by file name", fn: () => reorder([...ctx.photos].sort((a, b) => (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }))) }, { label: "Sort by time taken", fn: () => reorder([...ctx.photos].sort((a, b) => (a.takenAt || 0) - (b.takenAt || 0))) }, { label: "Group by category", fn: () => { const cs = catsInUse(); reorder([...ctx.photos].sort((a, b) => (a.category ? cs.indexOf(a.category) : 999) - (b.category ? cs.indexOf(b.category) : 999) || (a.order ?? 0) - (b.order ?? 0))); } }]);
+  };
+  box.onchange = async e => {
+    if (e.target.id === "bCat" && e.target.value) { let c = e.target.value; if (c === "_new") { c = prompt("New category name:")?.trim(); if (!c) return tabPhotos(box); }
+      await fb.putMany([...sel].map(id => ctx.photos.find(p => p.id === id)).filter(Boolean).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: c } }))); toast(`Moved ${sel.size} to ${c}`); sel.clear(); if (ctx.R.shared) publishSoon(); }
+    if (e.target.id === "bFind" && e.target.value) { const f = ctx.R.findings.find(x => x.id === e.target.value); f.photoIds = [...new Set([...(f.photoIds || []), ...ctx.photos.filter(p => sel.has(p.id)).map(p => p.id)])]; change(); toast(`Added ${sel.size} photo${sel.size > 1 ? "s" : ""} to “${f.title || "finding"}”`); sel.clear(); tabPhotos(box); }
+  };
+  // drag to reorder
+  const grid = $("#pgrid"); if (!grid || cat !== "all") return; let dragId = null;
+  grid.addEventListener("dragstart", e => { const p = e.target.closest("[data-p]"); if (!p) return; dragId = p.dataset.p; p.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); });
+  grid.addEventListener("dragend", () => { dragId = null; $$(".ph", grid).forEach(x => x.classList.remove("dragging", "dropbefore")); });
+  grid.addEventListener("dragover", e => { if (!dragId) return; e.preventDefault(); const p = e.target.closest("[data-p]"); $$(".ph", grid).forEach(x => x.classList.toggle("dropbefore", x === p && p.dataset.p !== dragId)); });
+  grid.addEventListener("drop", e => { if (!dragId) return; e.preventDefault(); const p = e.target.closest("[data-p]"); if (!p || p.dataset.p === dragId) return;
+    const arr = ctx.photos.filter(x => x.id !== dragId), moved = ctx.photos.find(x => x.id === dragId); arr.splice(arr.findIndex(x => x.id === p.dataset.p), 0, moved); reorder(arr); });
+}
+async function reorder(arr) {
+  const ch = arr.map((p, i) => ({ p, i })).filter(({ p, i }) => p.order !== i);
+  arr.forEach((p, i) => p.order = i); ctx.photos = arr; drawTab();
+  try { await fb.putMany(ch.map(({ p }) => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: p }))); if (ctx.R.shared) publishSoon(); } catch (e) { toast("Couldn’t save the new order"); }
+}
+function startUpload(files) {
+  const imgs = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|tiff?)$/i.test(f.name)); const other = files.length - imgs.length;
+  if (other) toast(`${other} file${other > 1 ? "s" : ""} skipped — add videos and PDFs on the Files & links tab`);
+  if (!imgs.length) return;
+  const start = ctx.photos.reduce((m, p) => Math.max(m, (p.order ?? 0) + 1), 0) + (queues[ctx.id] || []).filter(x => x.state !== "done").length;
+  const rid = ctx.id; enqueue(rid, imgs, start, ctx.upCat || "", () => { if (ctx?.id === rid) { toast("All photos uploaded"); if ((ctx.R.stage || 0) < 2) setStage(2); } });
+}
+async function deletePhotos(ids) {
+  const R = ctx.R, rid = ctx.id;
+  for (const id of ids) { const p = ctx.photos.find(x => x.id === id); if (!p) continue;
+    await Promise.all((p.paths || []).map(path => fb.removeFile(path).catch(() => {}))); await fb.remove(`reports/${rid}/photos/${id}`); }
+  R.findings?.forEach(f => f.photoIds = (f.photoIds || []).filter(x => !ids.includes(x)));
+  if (ids.includes(R.coverPhotoId)) R.coverPhotoId = "";
+  for (const s of R.sections || []) { (s.items || []).forEach(i => { if (ids.includes(i.photoId)) i.photoId = ""; }); if (ids.includes(s.mainId)) s.mainId = ""; (s.markers || []).forEach(m => { if (ids.includes(m.photoId)) m.photoId = ""; }); (s.pairs || []).forEach(p => { if (ids.includes(p.a)) p.a = ""; if (ids.includes(p.b)) p.b = ""; }); }
+  change();
+}
+function lightbox(id, order) {
+  let i = order.indexOf(id);
+  const lb = document.createElement("div"); lb.className = "lightbox"; document.body.appendChild(lb);
+  const close = () => { lb.remove(); document.removeEventListener("keydown", key); drawTab(); };
+  const key = e => { if (e.key === "Escape") return close(); if (e.target.matches("input,textarea,select")) return; if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); };
+  const go = d => { i = (i + d + order.length) % order.length; draw(); };
+  document.addEventListener("keydown", key);
+  const draw = () => {
+    const p = ctx.photos.find(x => x.id === order[i]); if (!p) return close(); const R = ctx.R;
+    lb.innerHTML = `<div class="stage"><img src="${esc(p.webUrl)}" alt="${esc(p.caption || p.name)}">${order.length > 1 ? `<button class="nav prev" data-go="-1" aria-label="Previous">‹</button><button class="nav next" data-go="1" aria-label="Next">›</button>` : ""}</div>
+     <div class="side-ed"><div class="row"><h2 style="margin-right:auto">Photo ${ctx.photos.indexOf(p) + 1} <small class="sub">of ${ctx.photos.length}</small></h2><button class="icon-btn" data-x aria-label="Close">${ico("x")}</button></div>
+      <label class="f">Caption<textarea id="lbCap" rows="3" placeholder="What does this photo show?">${esc(p.caption || "")}</textarea></label>
+      <label class="f">Category<input id="lbCat" list="catList" value="${esc(p.category || "")}" placeholder="e.g. Damage close-ups"><datalist id="catList">${catsInUse().map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
+      <label class="chk"><input type="checkbox" id="lbCov" ${p.id === R.coverPhotoId ? "checked" : ""}> Use as the cover photo</label>
+      <label class="chk"><input type="checkbox" id="lbHid" ${p.hidden ? "checked" : ""}> Hide from the client</label>
+      ${(R.findings || []).length ? `<div><div class="sub" style="font-weight:600;margin-bottom:6px">Shown in findings</div>${R.findings.map((f, k) => `<label class="chk" style="margin-bottom:4px"><input type="checkbox" data-fid="${esc(f.id)}" ${(f.photoIds || []).includes(p.id) ? "checked" : ""}> ${k + 1}. ${esc(f.title || "Finding")}</label>`).join("")}</div>` : ""}
+      <p class="mini">${esc(p.name)} · ${p.w}×${p.h} · ${fmtSize(p.size || 0)}</p>
+      <div class="row"><a class="btn sm" href="${esc(p.origUrl)}" target="_blank" rel="noopener">${ico("dl")} Original</a><span class="spacer"></span><button class="btn sm danger" id="lbDel">Delete photo</button></div>
+      <p class="mini">Tip: ← and → move between photos.</p></div>`;
+    $("#lbCap", lb).oninput = e => { p.caption = e.target.value; savePhoto(p); };
+    $("#lbCat", lb).oninput = e => { p.category = e.target.value.trim(); savePhoto(p); };
+    $("#lbHid", lb).onchange = e => { p.hidden = e.target.checked; savePhoto(p, true); };
+    $("#lbCov", lb).onchange = e => { R.coverPhotoId = e.target.checked ? p.id : ""; change(); };
+    $$("[data-fid]", lb).forEach(c => c.onchange = () => { const f = R.findings.find(x => x.id === c.dataset.fid); f.photoIds = c.checked ? [...new Set([...(f.photoIds || []), p.id])] : (f.photoIds || []).filter(x => x !== p.id); change(); });
+    $("#lbDel", lb).onclick = async () => { if (!await confirmBox("Delete this photo?", "The photo and its original file are removed permanently.", "Delete", true)) return; await deletePhotos([p.id]); order.splice(i, 1); ctx.photos = ctx.photos.filter(x => x.id !== p.id); if (!order.length) return close(); i = Math.min(i, order.length - 1); draw(); };
+  };
+  lb.addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) go(+g.dataset.go); if (e.target.closest("[data-x]") || e.target.classList.contains("stage")) close(); });
+  draw();
+}
+
+/* findings */
+function photoPicker(f, done) {
+  const sel = new Set(f.photoIds || []);
+  modal({ title: "Choose photos for this finding", wide: true, body: ctx.photos.length ? `<div class="pgrid" id="pp">${ctx.photos.map((p, i) => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}"><input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} tabindex="-1"><img loading="lazy" src="${esc(p.thumbUrl)}" alt=""><div class="cap"><b>${i + 1}</b> ${esc(p.caption || p.category || p.name)}</div></div>`).join("")}</div>` : `<div class="empty">Upload photos first.</div>`,
+    foot: `<span class="sub" id="ppN" style="margin-right:auto">${sel.size} selected</span><button class="btn" data-close>Cancel</button><button class="btn pri" id="ppOk">Use these photos</button>`,
+    onMount: (ov, close) => {
+      ov.querySelector("#pp")?.addEventListener("click", e => { const p = e.target.closest("[data-p]"); if (!p) return; const id = p.dataset.p; sel.has(id) ? sel.delete(id) : sel.add(id); p.classList.toggle("picked", sel.has(id)); p.querySelector("input").checked = sel.has(id); ov.querySelector("#ppN").textContent = sel.size + " selected"; });
+      ov.querySelector("#ppOk").onclick = () => { f.photoIds = ctx.photos.filter(p => sel.has(p.id)).map(p => p.id); close(); done(); };
+    } });
+}
+function tabFindings(box) {
+  const R = ctx.R; R.findings = R.findings || [];
+  const byId = Object.fromEntries(ctx.photos.map((p, i) => [p.id, { ...p, n: i + 1 }]));
+  box.innerHTML = `<div class="card card-b" style="margin-bottom:14px"><div class="row" style="margin-bottom:8px"><h3 style="margin-right:auto">Add a finding</h3><button class="btn sm pri" data-tpl="-1">${ico("plus")} Blank finding</button></div>
+    <div class="templates">${TEMPLATES.map((t, i) => `<button class="chip" data-tpl="${i}">${esc(t.t)}</button>`).join("")}</div><p class="mini">Templates fill in professional wording you can edit.</p></div>
+   <div style="display:flex;flex-direction:column;gap:12px">${R.findings.map((f, i) => { const sv = SG.SEV[f.severity] || SG.SEV.info; return `<div class="finding" data-fi="${i}" style="--sev:${sv.c}">
+    <div class="fh"><span class="num">${i + 1}</span><input data-fk="title" value="${esc(f.title)}" placeholder="Finding title" aria-label="Finding title">
+     <div class="seg sevseg">${Object.entries(SG.SEV).map(([k, s]) => `<button data-sev="${k}" class="${f.severity === k ? "on" : ""}">${s.t}</button>`).join("")}</div>
+     <button class="icon-btn" data-fa="up" aria-label="Move up">▲</button><button class="icon-btn" data-fa="down" aria-label="Move down">▼</button><button class="icon-btn" data-fa="del" aria-label="Delete finding">${ico("x")}</button></div>
+    <div class="fb"><label class="f">Location<input data-fk="location" value="${esc(f.location || "")}" placeholder="e.g. North slope, above the garage"></label>
+     <label class="f">What was observed<textarea data-fk="detail" rows="3">${esc(f.detail || "")}</textarea></label>
+     <label class="f">Recommendation<textarea data-fk="recommendation" rows="2">${esc(f.recommendation || "")}</textarea></label>
+     <div><div class="sub" style="font-weight:600;margin-bottom:6px">Photos</div><div class="fphotos">${(f.photoIds || []).map(id => byId[id]).filter(Boolean).map(p => `<div class="fp"><img src="${esc(p.thumbUrl)}" alt="" title="Photo ${p.n}"><button data-fprm="${esc(p.id)}" aria-label="Remove photo">✕</button></div>`).join("")}<button class="btn sm" data-fa="pick" style="height:72px">${ico("img")} ${(f.photoIds || []).length ? "Change" : "Add"} photos</button></div></div></div></div>`; }).join("") || `<div class="card"><div class="empty"><b>No findings yet</b>Add what you saw — each finding can show its own photos.</div></div>`}</div>`;
+  box.oninput = e => { const c = e.target.closest("[data-fi]"); if (c && e.target.dataset.fk) { R.findings[+c.dataset.fi][e.target.dataset.fk] = e.target.value; change(); } };
+  box.onclick = e => {
+    const tp = e.target.closest("[data-tpl]"); if (tp) { const t = TEMPLATES[+tp.dataset.tpl]; R.findings.push({ id: uid(), title: t?.t || "", severity: t?.s || "moderate", location: "", detail: t?.d || "", recommendation: t?.r || "", photoIds: [] }); change(); tabFindings(box); drawHeadBits(); const last = $$("[data-fi]", box).at(-1); last.scrollIntoView({ behavior: "smooth", block: "center" }); last.querySelector(t ? "[data-fk=location]" : "[data-fk=title]").focus(); return; }
+    const c = e.target.closest("[data-fi]"); if (!c) return; const i = +c.dataset.fi, f = R.findings[i];
+    const sv = e.target.closest("[data-sev]"); if (sv) { f.severity = sv.dataset.sev; change(); return tabFindings(box); }
+    const pr = e.target.closest("[data-fprm]"); if (pr) { f.photoIds = f.photoIds.filter(x => x !== pr.dataset.fprm); change(); return tabFindings(box); }
+    const a = e.target.closest("[data-fa]")?.dataset.fa;
+    if (a === "up" && i > 0) [R.findings[i - 1], R.findings[i]] = [R.findings[i], R.findings[i - 1]];
+    if (a === "down" && i < R.findings.length - 1) [R.findings[i + 1], R.findings[i]] = [R.findings[i], R.findings[i + 1]];
+    if (a === "del") { confirmBox("Delete this finding?", f.title || "Untitled finding", "Delete", true).then(ok => { if (ok) { R.findings.splice(i, 1); change(); tabFindings(box); drawHeadBits(); } }); return; }
+    if (a === "pick") return photoPicker(f, () => { change(); tabFindings(box); });
+    if (a) { change(); tabFindings(box); }
+  };
+}
+
+/* files & links */
+function tabFiles(box) {
+  const R = ctx.R; R.files = R.files || []; R.links = R.links || [];
+  box.innerHTML = `<div class="cols"><section class="card"><div class="card-h"><h2>Files</h2><label class="btn sm pri">${ico("up")} Upload files<input type="file" id="fIn" multiple hidden></label></div><div class="card-b">
+    <p class="mini" style="margin:0 0 10px">PDFs, videos, orthomosaics, ZIPs — anything your client should be able to download.</p><div class="queue" id="fq"></div>
+    <div class="linked">${R.files.map((f, i) => `<div class="lk" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff">${ico("dl")}<span class="grow"><a href="${esc(f.url)}" target="_blank" rel="noopener"><b>${esc(f.name)}</b></a><br><small class="sub">${fmtSize(f.size || 0)}</small></span><button class="icon-btn" data-fdel="${i}" aria-label="Remove file">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No files yet. Tip: use <b>PDF → Attach to client page</b> to put the finished report PDF here.</p>`}</div></div></section>
+   <section class="card"><div class="card-h"><h2>Links</h2><button class="btn sm" id="lAdd">${ico("plus")} Add link</button></div><div class="card-b">
+    <p class="mini" style="margin:0 0 10px">Video tours, 3D models, a shared folder — shown as buttons on the client page.</p>
+    <div style="display:flex;flex-direction:column;gap:8px">${R.links.map((l, i) => `<div class="row" data-li="${i}" style="flex-wrap:nowrap"><input class="in" data-lk="label" value="${esc(l.label)}" placeholder="Button text" style="flex:0 0 38%"><input class="in" data-lk="url" value="${esc(l.url)}" placeholder="https://…"><button class="icon-btn" data-ldel aria-label="Remove link">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No links yet.</p>`}</div></div></section></div>`;
+  box.oninput = e => { const r = e.target.closest("[data-li]"); if (r && e.target.dataset.lk) { R.links[+r.dataset.li][e.target.dataset.lk] = e.target.value.trim(); change(); } };
+  box.onclick = async e => {
+    if (e.target.closest("#lAdd")) { R.links.push({ label: "", url: "" }); change(); tabFiles(box); $$("[data-lk=label]", box).at(-1).focus(); drawHeadBits(); }
+    const ld = e.target.closest("[data-ldel]"); if (ld) { R.links.splice(+ld.closest("[data-li]").dataset.li, 1); change(); tabFiles(box); drawHeadBits(); }
+    const fd = e.target.closest("[data-fdel]"); if (fd) { const f = R.files[+fd.dataset.fdel]; if (!await confirmBox("Remove this file?", f.name, "Remove", true)) return; R.files.splice(+fd.dataset.fdel, 1); change(); tabFiles(box); drawHeadBits(); fb.removeFile(f.path).catch(() => {}); }
+  };
+  $("#fIn").onchange = async e => { const files = [...e.target.files]; e.target.value = ""; for (const f of files) await addFile(f, f.name); };
+}
+async function addFile(blob, name) {
+  const R = ctx.R, id = uid(), safe = name.replace(/[^\w.\- ]+/g, "_").slice(-90), path = `reports/${R.id}/files/${id}-${safe}`;
+  const fq = $("#fq"); const row = document.createElement("div"); row.className = "qrow"; row.innerHTML = `<span class="name">${esc(name)}</span><div class="bar"><i></i></div><small>0%</small>`; fq?.appendChild(row);
+  try { const url = await fb.upload(path, blob, blob.type, p => { const i = row.querySelector("i"); i.style.width = Math.round(p * 100) + "%"; row.querySelector("small").textContent = Math.round(p * 100) + "%"; });
+    R.files.push({ id, name, size: blob.size, type: blob.type, path, url }); change(); toast(`Added ${name}`); if (ctx.tab === "files") drawTab(); else drawHeadBits(); }
+  catch (e) { row.querySelector("small").textContent = "failed"; toast("Upload failed — check your connection"); }
+}
+
+/* share */
+async function setShare(mode) {
+  const R = ctx.R, was = R.shared;
+  if (mode === "off") { R.shared = false; R.published = false; change(false); await unpublishReport(R).catch(() => {}); toast("Client link turned off"); return drawTab(); }
+  if (mode === "full" && !ctx.photos.some(p => !p.hidden) && !(R.summary || "").trim()) { toast("Add photos or a summary before sharing the full report"); return; }
+  if (mode === "full" && R.stage < 5) { R.stage = 5; R.stageLog = { ...R.stageLog, 5: today() }; R.deliveredDate = R.deliveredDate || today(); }
+  R.shared = true; R.published = mode === "full";
+  try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); toast(was ? "Client page updated" : "Client link is on — copy it below"); }
+  catch (e) { R.shared = was; toast(e.code === "too-big" ? "Too many photos for one client page — hide some first" : "Couldn’t turn on the link — check your connection"); }
+  drawTab();
+}
+function tabShare(box) {
+  const R = ctx.R, link = reportLink(R.token), mode = !R.shared ? "off" : R.published ? "full" : "progress";
+  const related = state.docs.filter(d => (R.jobId && d.jobId === R.jobId) || (R.client?.name && d.client?.name?.toLowerCase() === R.client.name.toLowerCase()) || (R.docIds || []).includes(d.id)).sort((a, b) => (b.issueDate || "").localeCompare(a.issueDate || ""));
+  const body = mode === "full"
+    ? `Hi ${firstName(R.client?.name)},\n\nYour ${R.title || "inspection report"}${R.site ? " for " + R.site.split("\n")[0] : ""} is ready. You can view the findings, browse every photo, and download the PDF report and original images here:\n\n${link}\n\nLet me know if you have any questions.\n\n${signature()}`
+    : `Hi ${firstName(R.client?.name)},\n\nThanks for choosing SkyGuard. You can follow the progress of your ${R.title || "inspection report"} here — the full report will appear at the same link when it’s ready:\n\n${link}\n\n${signature()}`;
+  box.innerHTML = `<div class="cols"><section class="card card-b" style="display:flex;flex-direction:column;gap:14px">
+    <h2>What your client sees</h2>
+    <div class="state3">
+     <button data-mode="off" class="${mode === "off" ? "on" : ""}"><b>Off</b><span>The link shows nothing.</span></button>
+     <button data-mode="progress" class="${mode === "progress" ? "on" : ""}"><b>Progress only</b><span>A tracker with the current step and your message.</span></button>
+     <button data-mode="full" class="${mode === "full" ? "on" : ""}"><b>Full report</b><span>Findings, photo gallery, PDF and downloads.</span></button></div>
+    ${R.shared ? `<div class="sharebox"><input readonly value="${esc(link)}" aria-label="Client link" onclick="this.select()"><button class="btn sm pri" id="cp">Copy link</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open</a></div>
+     <div class="row">${R.client?.email ? `<a class="btn" href="${mailto(R.client.email, mode === "full" ? `Your SkyGuard report is ready — ${(R.site || R.title || "").split("\n")[0]}` : `Track your SkyGuard report — ${(R.site || R.title || "").split("\n")[0]}`, body)}">${ico("mail")} Email ${esc(firstName(R.client.name))}</a>` : `<span class="mini">Add the client’s email on the Overview tab to email the link.</span>`}
+      ${R.client?.phone ? `<a class="btn" href="${smsto(R.client.phone, body.replace(/\n\n[\s\S]*$/, "") + "\n\n" + link)}">${ico("msg")} Text</a>` : ""}<button class="btn" id="cpMsg">Copy message</button></div>
+     <div class="row"><span class="sub" id="pubState">${R.publishedAt ? "Client page updated " + ago(R.publishedAt) : ""}</span><span class="spacer"></span><button class="btn sm" id="repub">Update client page now</button></div>
+     <p class="mini" style="margin:0">Changes you make keep the client page up to date automatically. Anyone with the link can view it, so share it only with your client.</p>` : `<p class="mini" style="margin:0">Pick “Progress only” to give your client a link they can watch, or “Full report” when it’s finished.</p>`}
+   </section>
+   <section class="card card-b"><h2 style="margin-bottom:6px">Billing on the report page</h2><p class="mini" style="margin:0 0 12px">Ticked estimates and invoices appear on the full report with view, PDF and pay buttons.</p>
+    <div class="linked">${related.map(d => { const s = statusOf(d); return `<label class="lk" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff"><input type="checkbox" data-doc="${esc(d.id)}" ${(R.docIds || []).includes(d.id) ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--accent)"><span class="grow"><b>${esc(d.number)}</b> <small class="sub">${esc(SG.docTitle(d))} · ${fmtD(d.issueDate)}</small></span><span class="pill ${s}">${LBL[s]}</span><b>${money(calc(d).total)}</b></label>`; }).join("") || `<p class="mini" style="margin:0">No estimates or invoices for this client yet.</p>`}</div>
+   </section></div>`;
+  box.onclick = async e => {
+    const m = e.target.closest("[data-mode]"); if (m) return setShare(m.dataset.mode);
+    if (e.target.closest("#cp")) copy(link);
+    if (e.target.closest("#cpMsg")) copy(body, "Message copied");
+    if (e.target.closest("#repub")) { publishSoon.cancel(); try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); $("#pubState").textContent = "Client page updated just now"; toast("Client page updated"); } catch (err) { toast("Couldn’t update — check your connection"); } }
+  };
+  box.onchange = e => { const c = e.target.closest("[data-doc]"); if (!c) return; R.docIds = (R.docIds || []).filter(x => x !== c.dataset.doc); if (c.checked) R.docIds.push(c.dataset.doc); change(); };
+}
+
+/* ---------- PDF ---------- */
+export function pdfShape(R, photos) {
+  const pub = buildPublicReport({ ...R, published: true }, photos);
+  const P = pub.photos.map(p => ({ id: p.id, x: p.x, caption: p.c, category: p.g, thumbUrl: /^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t, webUrl: /^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m, origUrl: /^(https?:|blob:|data:)/.test(p.o) ? p.o : pub.ub + p.o }));
+  return { ...pub, photos: P };
+}
+function pdfModal() {
+  const R = ctx.R, vis = ctx.photos.filter(p => !p.hidden).length, hasSec = (R.sections || []).length, nf = (R.findings || []).length;
+  const m = modal({ title: "Report PDF", body: `<p style="margin:0 0 12px">Builds the branded PDF: overview page with contents and summary${hasSec ? `, your ${hasSec} report page${hasSec > 1 ? "s" : ""}` : ""}${nf ? ", findings" : ""}.</p>
+    ${nf ? `<label class="chk"><input type="checkbox" id="pFind" checked> Include the findings pages (${nf})</label>` : ""}
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="pApp" ${!hasSec && vis <= 300 ? "checked" : ""}> Add a photo log of every photo (${vis})</label>
+    <p class="mini">${R.shared ? "The “Photo gallery” button links to the client page." : "Tip: turn on the client link first so the “Photo gallery” button works."}</p>
+    <div id="pProg" hidden style="margin-top:12px"><div class="bar"><i style="width:0"></i></div><p class="mini" id="pTxt">Starting…</p></div>`,
+    foot: `<button class="btn" data-close>Close</button><button class="btn" id="pAttach">Make & attach to client page</button><button class="btn pri" id="pGo">${ico("dl")} Make & download</button>` });
+  const run = async attach => {
+    const ov = m.el; $$(".modal-f .btn", ov).forEach(b => b.disabled = true); $("#pProg", ov).hidden = false;
+    try {
+      const blob = await SG.buildReportPDF(pdfShape(R, ctx.photos), { appendix: $("#pApp", ov).checked, findings: $("#pFind", ov) ? $("#pFind", ov).checked : true, galleryUrl: R.shared ? reportLink(R.token) : "" }, (f, t) => { $("#pProg i", ov).style.width = Math.round(f * 100) + "%"; $("#pTxt", ov).textContent = t; });
+      const name = `${(R.title || "Inspection Report")}${R.site ? " - " + R.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf";
+      if (attach) { $("#pTxt", ov).textContent = "Uploading to the client page…"; const old = (R.files || []).filter(f => f.autoPdf); R.files = (R.files || []).filter(f => !f.autoPdf);
+        const id = uid(), path = `reports/${R.id}/files/${id}-report.pdf`; const url = await fb.upload(path, blob, "application/pdf", p => { $("#pProg i", ov).style.width = Math.round(p * 100) + "%"; });
+        R.files.unshift({ id, name, size: blob.size, type: "application/pdf", path, url, autoPdf: true }); change(); old.forEach(f => fb.removeFile(f.path).catch(() => {}));
+        toast("PDF attached — clients can download it from the report page"); }
+      else SG.saveBlob(name, blob);
+      $("#pTxt", ov).textContent = `Done · ${fmtSize(blob.size)}`;
+    } catch (e) { console.error(e); $("#pTxt", ov).textContent = /img|fetch|Failed/i.test(e.message) ? "Couldn’t load the photos. Make sure the storage CORS setting from the setup guide is in place." : "Couldn’t build the PDF."; }
+    $$(".modal-f .btn", ov).forEach(b => b.disabled = false); drawHeadBits();
+  };
+  $("#pGo", m.el).onclick = () => run(false); $("#pAttach", m.el).onclick = () => run(true);
+}
+
+/* ---------- more ---------- */
+async function duplicateRep() {
+  const R = ctx.R, n = { ...clone(R), id: uid(), jobId: "", token: token(), number: nextNum("RPT", state.reports), title: R.title + " (copy)", stage: 0, stageLog: { 0: today() }, shared: false, published: false, findings: (R.findings || []).map(f => ({ ...f, id: uid(), photoIds: [] })), sections: (R.sections || []).map(x => { const c = clone(x); c.id = uid(); if (c.items) c.items.forEach(i => i.photoId = ""); if (c.markers) c.markers.forEach(m => m.photoId = ""); c.mainId = ""; if (c.pairs) c.pairs.forEach(p => { p.a = ""; p.b = ""; }); return c; }), files: [], coverPhotoId: "", photoCount: 0, coverThumb: "", publishedAt: 0, deliveredDate: "", createdAt: Date.now(), updatedAt: Date.now() };
+  await fb.put("reports/" + n.id, n); state.reports.push(n); location.hash = repRoute(n); toast("Copied — photos aren’t copied");
+}
+async function deleteRep() {
+  const R = ctx.R; if (!await confirmBox("Delete this report?", `Deletes “${R.title}”, its ${ctx.photos.length} photos, files and client link. This can’t be undone.`, "Delete report", true)) return;
+  toast("Deleting…"); saveRep.cancel(); publishSoon.cancel();
+  try {
+    await unpublishReport(R).catch(() => {});
+    for (const p of ctx.photos) { await Promise.all((p.paths || []).map(x => fb.removeFile(x).catch(() => {}))); await fb.remove(`reports/${R.id}/photos/${p.id}`); }
+    for (const f of R.files || []) await fb.removeFile(f.path).catch(() => {});
+    await fb.remove("reports/" + R.id); const home = ctx.home; ctx.unsub?.(); ctx = null; window._leave = null; location.hash = home; toast("Report deleted");
+  } catch (e) { toast("Couldn’t finish deleting — check your connection"); }
+}
+
+/* ---------- report pages (the PDF layout: photo pages, annotated roof areas, before/after, recommendations) ---------- */
+function pickPhotos({ title = "Choose photos", multi = true, selected = [] } = {}) {
+  return new Promise(res => {
+    const sel = new Set(selected); let done = false;
+    const m = modal({ title, wide: true, body: ctx.photos.length ? `<div class="chips" id="ppc" style="margin-bottom:10px"></div><div class="pgrid" id="pp"></div>` : `<div class="empty"><b>No photos yet</b>Upload them on the Photos tab first.</div>`,
+      foot: `${multi ? `<span class="sub" id="ppN" style="margin-right:auto">${sel.size} selected</span>` : ""}<button class="btn" data-close>Cancel</button>${multi ? `<button class="btn pri" id="ppOk">Use these photos</button>` : ""}`,
+      onMount: (ov, close) => {
+        let cat = "all";
+        const cats = [...new Set(ctx.photos.map(p => p.category).filter(Boolean))];
+        const draw = () => {
+          const pc = $("#ppc", ov); if (!pc) return;
+          pc.innerHTML = cats.length ? ["all", ...cats].map(c => `<button class="chip ${c === cat ? "on" : ""}" data-c="${esc(c)}">${c === "all" ? "All" : esc(c)}</button>`).join("") : "";
+          $("#pp", ov).innerHTML = ctx.photos.filter(p => cat === "all" || p.category === cat).map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}">${multi ? `<input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} tabindex="-1">` : ""}<img loading="lazy" src="${esc(p.thumbUrl)}" alt=""><div class="cap"><b>${ctx.photos.indexOf(p) + 1}</b> ${esc(p.caption || p.category || p.name)}</div></div>`).join("");
+        };
+        draw();
+        ov.addEventListener("click", e => {
+          const c = e.target.closest("[data-c]"); if (c) { cat = c.dataset.c; return draw(); }
+          const p = e.target.closest("[data-p]"); if (!p) return; const id = p.dataset.p;
+          if (!multi) { done = true; close(); return res([id]); }
+          sel.has(id) ? sel.delete(id) : sel.add(id); p.classList.toggle("picked", sel.has(id)); p.querySelector("input").checked = sel.has(id); $("#ppN", ov).textContent = sel.size + " selected";
+        });
+        $("#ppOk", ov)?.addEventListener("click", () => { done = true; close(); res(ctx.photos.filter(p => sel.has(p.id)).map(p => p.id)); });
+      } });
+    const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); if (!done) res(null); } });
+    obs.observe(document.body, { childList: true });
+  });
+}
+const thumbOf = id => ctx.photos.find(p => p.id === id)?.thumbUrl || "";
+const slot = (id, attrs, label = "Pick photo") => id && thumbOf(id) ? `<button class="slot has" ${attrs} title="Change photo"><img src="${esc(thumbOf(id))}" alt=""></button>` : `<button class="slot" ${attrs}>${ico("img")}<span>${label}</span></button>`;
+const ADD_KINDS = [["annotated", "Annotated roof area", "Overview photo with numbered markers and close-ups"], ["photos", "Photo page", "1, 2, 4, 6 or 8 labeled photos per page"], ["top", "Top view", "Two large overhead photos"], ["side", "Side views", "8 labeled elevation and corner photos"],
+  ["cleaning", "Simulated cleaning preview", "Original vs. cleaned visualization"], ["thermal", "Illustrative thermal preview", "Original vs. false-color image"], ["compare", "Before / after", "Any two photos side by side"], ["recs", "Recommendations & options", "Maintenance options with price ranges"], ["text", "Text page", "Notes or explanation"]];
+function tabPages(box) {
+  const R = ctx.R;
+  if (!Array.isArray(R.sections)) {
+    box.innerHTML = `<div class="card"><div class="empty"><b>Build the report pages</b>Start with the standard roof layout (Top View, Side Views, Recommendations), then add an annotated page for each roof area.<div class="row" style="justify-content:center;margin-top:14px"><button class="btn pri" id="secStd">Use the standard roof layout</button><button class="btn" id="secBlank">Start empty</button></div></div></div>`;
+    box.onclick = e => { if (e.target.closest("#secStd")) { R.sections = SG.defaultSections(); ctx.secSel = R.sections[0].id; change(); tabPages(box); } if (e.target.closest("#secBlank")) { R.sections = []; change(); tabPages(box); } };
+    return;
+  }
+  const secs = R.sections; if (!secs.find(s => s.id === ctx.secSel)) ctx.secSel = secs[0]?.id;
+  let page = 2;
+  box.innerHTML = `<div class="pages-ed"><aside class="card"><div class="card-h"><h3>Report pages</h3><button class="btn sm pri" id="secAdd">${ico("plus")} Add page</button></div>
+    <div class="seclist"><div class="secitem fixed"><span class="pg">1</span><span class="grow"><b>Overview</b><small>Cover photo, contents & summary — filled in from the Overview tab</small></span></div>
+    ${secs.map((s, i) => { const n = SG.sectionPages(s), a = page; page += n; return `<button class="secitem ${s.id === ctx.secSel ? "on" : ""}" data-sec="${esc(s.id)}"><span class="pg">${n > 1 ? `${a}–${a + n - 1}` : a}</span><span class="grow"><b>${esc(s.title || "Untitled")}</b><small>${esc(SG.SECTION_TYPES[s.type]?.t || "")}${s.type === "annotated" ? ` · ${(s.markers || []).length} marker${(s.markers || []).length === 1 ? "" : "s"}` : ""}</small></span><span class="mv"><span data-mv="-1" title="Move up">▲</span><span data-mv="1" title="Move down">▼</span></span></button>`; }).join("")}
+    ${(R.findings || []).length ? `<div class="secitem fixed"><span class="pg">${page}</span><span class="grow"><b>Findings</b><small>From the Findings tab (optional in the PDF)</small></span></div>` : ""}</div>
+    <div class="card-b" style="border-top:1px solid var(--line)"><button class="btn sm" id="pdfQuick" style="width:100%">${ico("dl")} Preview the PDF</button></div></aside>
+    <section class="card card-b" id="secEd"></section></div>`;
+  drawSecEditor();
+  box.onclick = async e => {
+    const mv = e.target.closest("[data-mv]"); if (mv) { e.stopPropagation(); const i = secs.findIndex(s => s.id === mv.closest("[data-sec]").dataset.sec), j = i + +mv.dataset.mv; if (j >= 0 && j < secs.length) { [secs[i], secs[j]] = [secs[j], secs[i]]; change(); tabPages(box); } return; }
+    const it = e.target.closest("[data-sec]"); if (it && !e.target.closest("#secEd")) { ctx.secSel = it.dataset.sec; return tabPages(box); }
+    if (e.target.closest("#pdfQuick")) return pdfModal();
+    if (e.target.closest("#secAdd")) {
+      modal({ title: "Add a page", body: `<div class="linked">${ADD_KINDS.map(([k, t, d]) => `<button class="lk" data-k="${k}"><span class="grow"><b>${t}</b><br><small class="sub">${d}</small></span></button>`).join("")}</div>`,
+        onMount: (ov, close) => ov.addEventListener("click", ev => { const b = ev.target.closest("[data-k]"); if (!b) return; close(); const s = SG.newSection(b.dataset.k); const at = secs.findIndex(x => x.type === "recs"); b.dataset.k !== "recs" && at >= 0 ? secs.splice(at, 0, s) : secs.push(s); ctx.secSel = s.id; change(); tabPages(box); }) });
+    }
+  };
+}
+function drawSecEditor() {
+  const ed = $("#secEd"); if (!ed) return; const R = ctx.R, s = R.sections.find(x => x.id === ctx.secSel);
+  if (!s) { ed.innerHTML = `<div class="empty"><b>No pages yet</b>Tap “Add page” to start.</div>`; ed.oninput = ed.onclick = null; return; }
+  const head = `<div class="row" style="margin-bottom:14px"><label class="f" style="flex:1">Page title<input data-s="title" value="${esc(s.title || "")}"></label><button class="btn sm danger" id="secDel" style="align-self:flex-end">Delete page</button></div>`;
+  const redraw = () => tabPages($("#tab"));
+  const save = () => { change(); };
+  if (s.type === "photos") {
+    ed.innerHTML = head + `<label class="f" style="max-width:320px;margin-bottom:14px">Layout<select data-s="layout">${[["1", "1 large photo per page"], ["2", "2 large photos per page"], ["4", "4 photos (2 × 2)"], ["6", "6 photos (2 × 3)"], ["8", "8 photos (2 × 4)"]].map(([v, t]) => `<option value="${v}" ${String(s.layout) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+     <div class="slots">${(s.items || []).map((it, i) => `<div class="slotrow" data-i="${i}">${slot(it.photoId, `data-pick="${i}"`)}<input class="in" data-lab="${i}" value="${esc(it.label || "")}" placeholder="Label (optional)"><span class="mv"><button class="icon-btn" data-imv="-1" aria-label="Move up">▲</button><button class="icon-btn" data-imv="1" aria-label="Move down">▼</button><button class="icon-btn" data-idel aria-label="Remove">${ico("x")}</button></span></div>`).join("")}</div>
+     <div class="row" style="margin-top:12px"><button class="btn pri" id="addMany">${ico("plus")} Add photos</button><button class="btn" id="addSlot">Add empty labeled slot</button></div><p class="mini">Empty slots are skipped in the PDF. More photos than fit flow onto a “(cont.)” page.</p>`;
+  }
+  if (s.type === "annotated") {
+    const main = ctx.photos.find(p => p.id === s.mainId);
+    ed.innerHTML = head + `<div class="row" style="margin-bottom:10px"><button class="btn ${main ? "" : "pri"}" id="pickMain">${ico("img")} ${main ? "Change overview photo" : "Choose the overview photo"}</button>
+      <label class="chk"><input type="checkbox" id="nShow" ${s.north?.show !== false ? "checked" : ""}> North arrow</label><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px" ${s.north?.show === false ? "hidden" : ""}>Direction <input type="range" id="nAng" min="-180" max="180" step="5" value="${+s.north?.angle || 0}" style="width:140px;margin:0;min-height:0;padding:0"><span id="nVal" style="width:40px">${+s.north?.angle || 0}°</span></label></div>
+     ${main ? `<p class="mini" style="margin:0 0 8px">Click the photo to drop a numbered marker. Drag markers to move them.</p><div class="anno" id="anno"><img src="${esc(main.webUrl)}" alt="" draggable="false">${(s.markers || []).map((m, i) => `<span class="mk" data-m="${i}" style="left:${(+m.x || 0) * 100}%;top:${(+m.y || 0) * 100}%"><i>${i + 1}</i></span>`).join("")}${s.north?.show !== false ? `<span class="north" style="transform:rotate(${+s.north?.angle || 0}deg)"><b>N</b></span>` : ""}</div>` : `<div class="empty">Pick the overhead photo of this roof area, then click on it to mark vents, drains and damage.</div>`}
+     <div class="slots" style="margin-top:14px">${(s.markers || []).map((m, i) => `<div class="slotrow" data-i="${i}"><span class="mknum">${i + 1}</span>${slot(m.photoId, `data-mpick="${i}"`, "Close-up")}<input class="in" data-mlab="${i}" list="mkLabels" value="${esc(m.label || "")}" placeholder="What is it? e.g. Roof Drain"><button class="icon-btn" data-mdel="${i}" aria-label="Remove marker">${ico("x")}</button></div>`).join("")}</div>
+     <datalist id="mkLabels">${SG.MARKER_LABELS.map(l => `<option value="${esc(l)}">`).join("")}</datalist>
+     ${(s.markers || []).length > 4 ? `<p class="mini">Markers 5 and up continue on a “${esc(s.title)} (cont.)” page with the same overview photo.</p>` : `<p class="mini">Each page shows up to 4 close-ups under the overview photo.</p>`}`;
+  }
+  if (s.type === "compare") {
+    ed.innerHTML = head + `<div class="grid2"><label class="f">Notice title<input data-s="bannerTitle" value="${esc(s.bannerTitle || "")}"></label><label class="f">&nbsp;<span></span></label><label class="f full">Notice text<textarea data-s="bannerText" rows="2">${esc(s.bannerText || "")}</textarea></label>
+     <label class="f">Left column label<input data-s="leftLabel" value="${esc(s.leftLabel || "")}"></label><label class="f">Right column label<input data-s="rightLabel" value="${esc(s.rightLabel || "")}"></label></div>
+     <div class="slots" style="margin-top:14px">${(s.pairs || []).map((p, i) => `<div class="slotrow pair" data-i="${i}">${slot(p.a, `data-pa="${i}"`, "Original")}<span style="font-size:20px;color:var(--mute)">→</span>${slot(p.b, `data-pb="${i}"`, "Visualization")}<span class="spacer"></span><button class="icon-btn" data-pdel="${i}" aria-label="Remove pair">${ico("x")}</button></div>`).join("")}</div>
+     <div class="row" style="margin-top:12px"><button class="btn" id="addPair">${ico("plus")} Add a pair</button></div><p class="mini">Upload the simulated or thermal images on the Photos tab (you can hide them from the gallery) and pick them here. Two pairs fit on a page.</p>`;
+  }
+  if (s.type === "recs") {
+    const rows = (k, a, b, pa, pb) => (s[k] || []).map((o, i) => `<div class="row rrow" data-k="${k}" data-i="${i}" style="flex-wrap:nowrap;align-items:flex-start;margin-bottom:6px"><div style="flex:1;display:flex;flex-direction:column;gap:5px"><input class="in" data-f="${a}" value="${esc(o[a] || "")}" placeholder="${pa}">${k === "options" ? `<textarea class="in" data-f="desc" rows="2" placeholder="Short description">${esc(o.desc || "")}</textarea>` : ""}</div><input class="in" data-f="${b}" value="${esc(o[b] || "")}" placeholder="${pb}" style="width:150px"><button class="icon-btn" data-rdel aria-label="Remove">${ico("x")}</button></div>`).join("");
+    ed.innerHTML = head + `<div class="grid2"><label class="f full">Heading<input data-s="heading" value="${esc(s.heading || "")}"></label><label class="f full">Intro<textarea data-s="intro" rows="2">${esc(s.intro || "")}</textarea></label></div>
+     <h3 style="margin:16px 0 8px">Options</h3>${rows("options", "title", "price", "Option name", "$500 – $1,500")}<button class="btn sm" data-radd="options">${ico("plus")} Add option</button>
+     <h3 style="margin:16px 0 8px">À la carte list</h3><label class="f" style="margin-bottom:8px">List title<input data-s="extrasTitle" value="${esc(s.extrasTitle || "")}"></label>${rows("extras", "name", "price", "Item", "$200 – $500")}<button class="btn sm" data-radd="extras">${ico("plus")} Add item</button>
+     <div class="grid2" style="margin-top:14px"><label class="f full">Note under the list<input data-s="extrasNote" value="${esc(s.extrasNote || "")}"></label><label class="f full">Price disclaimer<input data-s="footnote" value="${esc(s.footnote || "")}"></label>
+      <label class="f full">Thank-you box note<textarea data-s="closingNote" rows="2">${esc(s.closingNote || "")}</textarea></label>
+      <label class="chk full"><input type="checkbox" id="galLink" ${s.galleryLink !== false ? "checked" : ""}> Add a “Photo gallery” button that opens the online report (needs the client link on)</label>
+      <label class="f">Right box title<input data-s="servicesTitle" value="${esc(s.servicesTitle || "")}"></label><label class="f">Button text<input data-s="servicesLabel" value="${esc(s.servicesLabel || "")}"></label>
+      <label class="f full">Right box text<textarea data-s="servicesText" rows="2">${esc(s.servicesText || "")}</textarea></label><label class="f full">Button link <small>(leave blank to hide the button)</small><input data-s="servicesUrl" value="${esc(s.servicesUrl || "")}" placeholder="https://serviceaffiliatesne.com"></label></div>`;
+  }
+  if (s.type === "text") ed.innerHTML = head + `<label class="f">Text<textarea data-s="body" rows="14">${esc(s.body || "")}</textarea></label>`;
+
+  const pick1 = async (cur, title) => (await pickPhotos({ title, multi: false, selected: cur ? [cur] : [] }))?.[0];
+  ed.oninput = e => {
+    const t = e.target;
+    if (t.dataset.s) { s[t.dataset.s] = t.value; save(); if (t.dataset.s === "title") { const b = $(`.secitem[data-sec="${s.id}"] b`); if (b) b.textContent = t.value || "Untitled"; } return; }
+    if (t.dataset.lab != null) { s.items[+t.dataset.lab].label = t.value; return save(); }
+    if (t.dataset.mlab != null) { s.markers[+t.dataset.mlab].label = t.value; return save(); }
+    const rr = t.closest(".rrow"); if (rr && t.dataset.f) { s[rr.dataset.k][+rr.dataset.i][t.dataset.f] = t.value; return save(); }
+    if (t.id === "nAng") { s.north = { ...(s.north || {}), angle: +t.value }; $("#nVal").textContent = t.value + "°"; const n = $(".anno .north"); if (n) n.style.transform = `rotate(${t.value}deg)`; save(); }
+  };
+  ed.onchange = e => {
+    const t = e.target;
+    if (t.dataset.s === "layout") { tabPages($("#tab")); }
+    if (t.id === "nShow") { s.north = { ...(s.north || {}), show: t.checked }; save(); drawSecEditor(); }
+    if (t.id === "galLink") { s.galleryLink = t.checked; save(); }
+  };
+  ed.onclick = async e => {
+    const t = e.target;
+    if (t.closest("#secDel")) { if (await confirmBox("Delete this page?", s.title || "", "Delete", true)) { R.sections = R.sections.filter(x => x !== s); change(); tabPages($("#tab")); } return; }
+    const pk = t.closest("[data-pick]"); if (pk) { const id = await pick1(s.items[+pk.dataset.pick].photoId, s.items[+pk.dataset.pick].label || "Choose a photo"); if (id) { s.items[+pk.dataset.pick].photoId = id; save(); redraw(); } return; }
+    if (t.closest("#addMany")) { const ids = await pickPhotos({ title: "Add photos to " + (s.title || "this page") }); if (ids?.length) { const empty = s.items.filter(i => !i.photoId); ids.forEach(id => { const e2 = empty.shift(); e2 ? e2.photoId = id : s.items.push({ photoId: id, label: ctx.photos.find(p => p.id === id)?.caption || "" }); }); save(); redraw(); } return; }
+    if (t.closest("#addSlot")) { s.items.push({ photoId: "", label: "" }); save(); redraw(); return; }
+    const im = t.closest("[data-imv]"); if (im) { const i = +im.closest("[data-i]").dataset.i, j = i + +im.dataset.imv; if (j >= 0 && j < s.items.length) { [s.items[i], s.items[j]] = [s.items[j], s.items[i]]; save(); redraw(); } return; }
+    if (t.closest("[data-idel]")) { s.items.splice(+t.closest("[data-i]").dataset.i, 1); save(); redraw(); return; }
+    if (t.closest("#pickMain")) { const id = await pick1(s.mainId, "Choose the overview photo"); if (id) { s.mainId = id; save(); redraw(); } return; }
+    const mp = t.closest("[data-mpick]"); if (mp) { const m = s.markers[+mp.dataset.mpick]; const id = await pick1(m.photoId, `Close-up for marker ${+mp.dataset.mpick + 1}${m.label ? " — " + m.label : ""}`); if (id) { m.photoId = id; save(); redraw(); } return; }
+    const md = t.closest("[data-mdel]"); if (md) { s.markers.splice(+md.dataset.mdel, 1); save(); redraw(); return; }
+    const pa = t.closest("[data-pa]"), pb = t.closest("[data-pb]"); if (pa || pb) { const p = s.pairs[+(pa || pb).dataset[pa ? "pa" : "pb"]]; const k = pa ? "a" : "b"; const id = await pick1(p[k], pa ? "Original photo" : "Visualization image"); if (id) { p[k] = id; save(); redraw(); } return; }
+    const pd = t.closest("[data-pdel]"); if (pd) { s.pairs.splice(+pd.dataset.pdel, 1); save(); redraw(); return; }
+    if (t.closest("#addPair")) { s.pairs.push({ a: "", b: "" }); save(); redraw(); return; }
+    const ra = t.closest("[data-radd]"); if (ra) { s[ra.dataset.radd] = s[ra.dataset.radd] || []; s[ra.dataset.radd].push({}); save(); drawSecEditor(); return; }
+    const rd = t.closest("[data-rdel]"); if (rd) { const r = rd.closest(".rrow"); s[r.dataset.k].splice(+r.dataset.i, 1); save(); drawSecEditor(); return; }
+  };
+  // marker placement + dragging
+  const an = $("#anno"); if (!an) return;
+  const posOf = e => { const img = an.querySelector("img").getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - img.left) / img.width)), y: Math.min(1, Math.max(0, (e.clientY - img.top) / img.height)) }; };
+  let drag = null, moved = false;
+  an.addEventListener("pointerdown", e => { const mk = e.target.closest(".mk"); if (!mk) return; drag = mk; moved = false; mk.setPointerCapture(e.pointerId); e.preventDefault(); });
+  an.addEventListener("pointermove", e => { if (!drag) return; moved = true; const p = posOf(e); drag.style.left = p.x * 100 + "%"; drag.style.top = p.y * 100 + "%"; });
+  an.addEventListener("pointerup", e => { if (!drag) return; const i = +drag.dataset.m; if (moved) { const p = posOf(e); s.markers[i].x = +p.x.toFixed(4); s.markers[i].y = +p.y.toFixed(4); save(); } else { const inp = ed.querySelector(`[data-mlab="${i}"]`); inp?.focus(); } drag = null; });
+  an.querySelector("img").addEventListener("click", e => { const p = posOf(e); s.markers = s.markers || []; s.markers.push({ id: uid(), x: +p.x.toFixed(4), y: +p.y.toFixed(4), label: "", photoId: "" }); save(); redraw(); setTimeout(() => ed.querySelector(`[data-mlab="${s.markers.length - 1}"]`)?.focus(), 30); });
+}
