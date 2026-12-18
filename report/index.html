@@ -175,6 +175,12 @@ footer b{color:var(--ink)}
 .opt b{font-size:16px}.opt .pr{color:var(--accent);font-weight:700;white-space:nowrap}
 .opt p{grid-column:2/3;margin:0;color:var(--mute);font-size:14px}
 .xtable{width:100%;border-collapse:collapse;margin-top:6px;font-size:15px}.xtable td{padding:9px 0;border-bottom:1px solid var(--line)}.xtable td:last-child{text-align:right;font-weight:700;white-space:nowrap}
+.ostatus{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.os{display:flex;flex-direction:column;gap:8px;font-size:13px;font-weight:600;color:var(--mute);padding-top:12px;border-top:5px solid #dfe6ed}
+.os i{width:26px;height:26px;border-radius:13px;border:2px solid #c9d3dd;display:grid;place-items:center;font-style:normal;font-size:12px;background:#fff}
+.os.done{border-top-color:var(--accent);color:var(--ink)}.os.done i{background:var(--accent);border-color:var(--accent);color:#fff}
+.os.cur{border-top-color:#8fb4ee;color:var(--accent)}.os.cur i{border-color:var(--accent);color:var(--accent)}
+@media (max-width:560px){.os span{font-size:11px;line-height:1.25}}
 /* lightbox */
 .lb{position:fixed;inset:0;background:rgba(4,10,18,.96);z-index:50;display:flex;flex-direction:column;color:#fff;touch-action:pan-y}
 .lb .bar{display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top))}
@@ -262,7 +268,7 @@ function drawReport() {
   const sevCount = findings.reduce((m, f) => (m[f.severity] = (m[f.severity] || 0) + 1, m), {});
   app.innerHTML = `<div class="hero" style="${cov ? `background-image:url('${esc(safeUrl(cov.webUrl))}')` : ""}"><div class="wrap"><div class="eyebrow">Aerial inspection report</div><h1>${esc(p.title || "Inspection Report")}</h1><div class="addr">${esc((p.site || "").replace(/\n/g, ", "))}</div>
     <div class="meta">${p.client?.name ? `<div>Prepared for<b>${esc([p.client.name, p.client.company].filter(Boolean).join(" · "))}</b></div>` : ""}${p.inspectionDate ? `<div>Inspected<b>${fmtLong(p.inspectionDate)}</b></div>` : ""}${p.deliveredDate ? `<div>Delivered<b>${fmtLong(p.deliveredDate)}</b></div>` : ""}${p.number ? `<div>Report<b>${esc(p.number)}</b></div>` : ""}</div></div></div>
-  <main><div class="wrap">
+  <main><div class="wrap">${backToOrder()}
    <section class="sumgrid">
     <div class="card pad">${cond ? `<div class="cond" style="background:${cond.c}">Overall condition: ${esc(cond.t)}</div>` : ""}<h2 style="margin-bottom:10px">Summary</h2>
      ${p.summary ? `<p class="summary" style="margin:0">${esc(p.summary)}</p>` : `<p class="mute" style="margin:0">See the findings and photos below.</p>`}
@@ -287,11 +293,13 @@ function drawReport() {
    ${p.disclaimer ? `<section class="card pad" style="margin-top:34px"><h3 style="font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin-bottom:8px">Scope & limitations</h3><div class="disc">${esc(p.disclaimer)}</div></section>` : ""}
   </div></main>`;
   if (gal().length) drawGallery();
+  if (location.hash === "#photos") setTimeout(() => $("#gal")?.scrollIntoView({ behavior: "smooth" }), 300);
   $$(".ba input").forEach(r => r.oninput = () => { const b = r.closest(".ba"); b.querySelector(".after").style.clipPath = `inset(0 0 0 ${r.value}%)`; b.querySelector(".handle").style.left = r.value + "%"; });
   app.onclick = e => {
     const b = e.target.closest("[data-ph]"); if (b) { const set = b.dataset.set; const ids = set === "gal" ? galIds : sets[set] || (findings[+set.slice(1)].photoIds || []).filter(id => byId[id]); return lightbox(ids, ids.indexOf(b.dataset.ph)); }
     if (e.target.closest("#mkPdf")) return makePdf();
-    if (e.target.closest("#zipAll")) return zipAll();
+    if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll();
+    if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => x.category === galCat));
   };
 }
 
@@ -323,6 +331,7 @@ function drawGallery() {
   const list = G.filter(p => galCat === "All" || p.category === galCat); galIds = list.map(p => p.id);
   $("#gal").innerHTML = `${cats.length > 1 ? `<div class="chips">${["All", ...cats].map(c => `<button class="chip ${c === galCat ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span>${c === "All" ? G.length : G.filter(p => p.category === c).length}</span></button>`).join("")}</div>` : ""}
    <div class="gal">${list.slice(0, galShow).map(p => `<button data-ph="${esc(p.id)}" data-set="gal" aria-label="Open photo ${p.n}"><img loading="lazy" src="${esc(safeUrl(p.thumbUrl))}" alt="${esc(p.caption || "Photo " + p.n)}"><span class="n">${p.n}</span>${p.caption ? `<span class="cp">${esc(p.caption)}</span>` : ""}</button>`).join("")}</div>
+   <div class="more-btn" style="gap:8px;flex-wrap:wrap">${galCat !== "All" ? `<button class="btn" id="zipCat">${ico("zip")} Download these ${list.length} photos</button>` : ""}<button class="btn" id="zipAll2">${ico("zip")} Download all ${G.length} photos</button></div>
    ${list.length > galShow ? `<div class="more-btn"><button class="btn" id="galMore">Show ${Math.min(60, list.length - galShow)} more of ${list.length - galShow}</button></div>` : ""}`;
   $("#gal").onclick = e => { const c = e.target.closest("[data-cat]"); if (c) { galCat = c.dataset.cat; galShow = 60; drawGallery(); } if (e.target.closest("#galMore")) { galShow += 60; drawGallery(); } };
 }
@@ -355,9 +364,9 @@ async function makePdf() {
     SG.saveBlob(`${(P.title || "Inspection Report")}${P.site ? " - " + P.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf", blob); bz.done(`Done — ${fmtSize(blob.size)}. Check your downloads.`);
   } catch (e) { console.error(e); bz.done("Sorry — the PDF couldn’t be built on this device. Please contact us and we’ll send it."); }
 }
-async function zipAll() {
+async function zipAll(only) {
   if (!window.JSZip) return alert("The download tool is still loading — try again in a moment.");
-  const G = gal(), total = G.reduce((s, p) => s + (p.size || 0), 0), LIMIT = 450e6;
+  const G = only || gal(), total = G.reduce((s, p) => s + (p.size || 0), 0), LIMIT = 450e6;
   const parts = []; let curP = [], sz = 0; for (const p of G) { if (curP.length && sz + (p.size || 0) > LIMIT) { parts.push(curP); curP = []; sz = 0; } curP.push(p); sz += p.size || 0; } if (curP.length) parts.push(curP);
   const bz = busy(parts.length > 1 ? `Downloading photos in ${parts.length} parts` : "Downloading all photos");
   const base = `${(P.site || P.title || "SkyGuard photos").split("\n")[0]}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 80);
@@ -379,6 +388,47 @@ async function zipAll() {
   } catch (e) { console.error(e); bz.done("Sorry — the photos couldn’t be bundled on this device. You can still save any photo from its full-screen view, or contact us for a download link."); }
 }
 
+/* ============ MY ORDER ============ */
+const ORDER = qs.get("from");
+function backToOrder() { return ORDER && /^[A-Za-z0-9]{12,64}$/.test(ORDER) ? `<a class="btn" href="?o=${encodeURIComponent(ORDER)}" style="margin-bottom:16px">‹ Back to my order</a>` : ""; }
+async function loadOrder(t) {
+  const o = await getOne("public_orders/" + t); if (!o) return gone();
+  await SG.setSettings({ ...SG.DEFAULTS, ...(o.settings || {}) }); setBiz(o.settings);
+  const r = o.report, photosOnly = r?.photosOnly, from = "&from=" + encodeURIComponent(t);
+  if (r?.published && r.token) { try { const pub = await getOne("public_reports/" + r.token); if (pub) { P = pub; photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: (/^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t), webUrl: (/^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m), origUrl: (/^(https?:|blob:|data:)/.test(p.o) ? p.o : pub.ub + p.o) })); byId = Object.fromEntries(photos.map(p => [p.id, p])); } } catch (e) { } }
+  const steps = ["Scheduled", "Flight complete", photosOnly ? "Photos delivered" : "Report delivered", "Invoiced", "Paid"];
+  const cur = o.steps.indexOf(false), G = gal();
+  document.title = `My Order${o.number ? " #" + o.number : ""} · ${o.settings?.biz?.name || "SkyGuard"}`;
+  const flight = o.date ? `${fmtLong(o.date)}${o.time ? " at " + new Date("2000-01-01T" + o.time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : ""}` : "";
+  const docs = o.docs || [];
+  const owe = docs.filter(d => d.type === "invoice" && !["paid", "void"].includes(d.status) && d.balance > 0), oweAmt = owe.reduce((s, d) => s + d.balance, 0);
+  const cover = G[0];
+  app.innerHTML = `<div class="plain-hero" ${cover ? `style="background:linear-gradient(180deg,rgba(14,42,71,.75),rgba(8,22,38,.95)),url('${esc(safeUrl(cover.webUrl))}') center/cover"` : ""}><div class="wrap"><div class="eyebrow">My order${o.number ? " · #" + esc(o.number) : ""}</div>
+     <h1 style="font-size:clamp(26px,5vw,40px);margin:8px 0 6px">${esc(o.service || o.title || "Your SkyGuard order")}</h1><div style="color:#d6e2ef;font-size:17px">${esc((o.site || "").replace(/\n/g, ", "))}</div>
+     ${o.client?.name ? `<div style="color:#b9cadb;font-size:14px;margin-top:10px">Prepared for <b style="color:#fff">${esc([o.client.name, o.client.company].filter(Boolean).join(" · "))}</b></div>` : ""}</div></div>
+   <main><div class="wrap" style="max-width:900px">
+    ${o.cancelled ? `<div class="card pad" style="margin-bottom:16px"><b>This order was cancelled.</b> Questions? Give us a call.</div>` : ""}
+    <section class="card pad"><h2 style="margin-bottom:14px">Status</h2>
+     <div class="ostatus">${steps.map((s2, i) => `<div class="os ${o.steps[i] ? "done" : ""} ${i === cur && !o.cancelled ? "cur" : ""}"><i>${o.steps[i] ? "✓" : i + 1}</i><span>${s2}</span></div>`).join("")}</div>
+     ${r && !r.published && r.stage < 5 && o.steps[1] ? `<div class="note">${esc(SG.STAGES[r.stage || 0].t)}${r.expectedDate ? ` — due ${fmtLong(r.expectedDate)}` : ""}.${r.stageNote ? " " + esc(r.stageNote) : ""}</div>` : ""}
+     ${!o.steps[0] && !o.cancelled ? `<div class="note">We’ll confirm a flight date with you soon.</div>` : ""}</section>
+    <div class="sumgrid" style="margin-top:16px">
+     <section class="card pad"><h2 style="margin-bottom:10px">Flight</h2>${o.dueDate ? `<div class="mute" style="font-size:14px;margin-bottom:6px">${photosOnly ? "Photos" : "Report"} due <b style="color:var(--ink)">${fmtLong(o.dueDate)}</b></div>` : ""}${flight ? `<b style="font-size:18px">${esc(flight)}</b><p class="mute" style="margin:6px 0 0;font-size:14px">${o.steps[1] ? "Flight complete — thank you!" : "Flights depend on the weather. If conditions aren’t safe we’ll reach out to reschedule."}</p>` : `<p class="mute" style="margin:0">Not scheduled yet.</p>`}
+      ${o.scope ? `<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">What’s included</summary><p class="mute" style="font-size:14px">${esc(o.scope.summary)}</p><ul style="margin:0;padding-left:20px;font-size:14px">${o.scope.deliverables.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</section>
+     <section class="card pad"><h2 style="margin-bottom:10px">${photosOnly ? "Your photos" : "Your report"}</h2>
+      ${r?.published && r.token ? `<div class="dl">
+        ${!photosOnly ? `<a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>View the report</b><small>Findings, annotated photos and recommendations</small></span></a>` : ""}
+        ${r.pdfUrl ? `<a href="${esc(safeUrl(r.pdfUrl))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>Download the PDF report</b><small>Print it or send it to your insurer</small></span></a>` : ""}
+        ${G.length ? `<a class="${photosOnly ? "main-dl" : ""}" href="?r=${encodeURIComponent(r.token)}${from}#photos"><span class="ic">${ico("link")}</span><span><b>See all ${G.length} photos</b><small>Browse full screen, by roof section</small></span></a>
+        <button id="oZip"><span class="ic">${ico("zip")}</span><span><b>Download all photos</b><small>${G.length} originals · ${fmtSize(G.reduce((s, x) => s + (x.size || 0), 0))} · ZIP</small></span></button>` : ""}</div>`
+      : `<p class="mute" style="margin:0">${o.steps[1] ? `We’re working on it${(r?.expectedDate || o.dueDate) ? ` — due ${fmtLong(r?.expectedDate || o.dueDate)}` : ""}. It will appear right here, along with ${photosOnly ? "every photo to download" : "your photos and the PDF"}.` : `Your ${photosOnly ? "photos" : "report"} will appear here after the flight.`}</p>`}</section></div>
+    <section class="card pad" style="margin-top:16px"><div class="row" style="margin-bottom:10px"><h2 style="margin-right:auto">Estimates & invoices</h2>${oweAmt > 0 ? `<b style="color:var(--accent)">${money(oweAmt)} due</b>` : ""}</div>
+     ${docs.length ? `<div class="docs">${docs.map(d => { const due = d.type === "invoice" && !["paid", "void"].includes(d.status) && d.balance > 0; return `<div class="docrow" style="padding:12px 0;border-top:1px solid var(--line)"><div class="g"><b>${d.type === "estimate" ? "Estimate" : d.kind === "advance" ? "Advance invoice" : "Invoice"} ${esc(d.number)}</b><div class="mute" style="font-size:14px">${fmtD(d.issueDate)} · ${due ? "Balance " + money(d.balance) + (d.dueDate && d.dueDate > d.issueDate ? " due " + fmtD(d.dueDate) : " due on receipt") : "Total " + money(d.total)}</div></div><span class="pill ${esc(d.status)}">${esc(SG.LBL[d.status] || d.status)}</span>${d.token ? `<a class="btn" href="?d=${encodeURIComponent(d.token)}${from}">View</a>` : ""}${due && d.payLink ? `<a class="btn ok" href="${esc(safeUrl(d.payLink))}" target="_blank" rel="noopener">${ico("pay")} Pay</a>` : ""}</div>`; }).join("")}</div>` : `<p class="mute" style="margin:0">Nothing here yet.</p>`}</section>
+    <p class="mute" style="font-size:14px;text-align:center;margin-top:20px">Bookmark this page — it updates as your order moves along.</p>
+   </div></main>`;
+  $("#oZip")?.addEventListener("click", () => zipAll());
+}
+
 /* ============ ESTIMATE / INVOICE ============ */
 async function loadDoc(t) {
   const sh = await getOne("shared_docs/" + t); if (!sh || !sh.doc) return gone();
@@ -386,14 +436,14 @@ async function loadDoc(t) {
   const d = sh.doc, c = SG.calc(d), st = SG.statusOf(d), est = d.type === "estimate", title = SG.docTitle(d), S = SG.S;
   const owe = !est && !["paid", "void", "draft"].includes(st) && c.balance > 0;
   document.title = `${title} ${d.number} · ${S.biz.name}`;
-  app.innerHTML = `<main><div class="wrap"><div class="docview"><div class="sheet" id="sheet">${SG.renderPages(d)}</div>
+  app.innerHTML = `<main><div class="wrap">${backToOrder()}<div class="docview"><div class="sheet" id="sheet">${SG.renderPages(d)}</div>
    <aside class="card pad no-print" style="position:sticky;top:16px"><div class="mute" style="font-size:14px">${esc(title)} ${esc(d.number)}</div>
     <div class="amt">${money(est ? c.total : owe ? c.balance : c.total)}</div><div class="mute" style="font-size:14px;margin-bottom:14px">${est ? (c.deposit ? `Deposit due ${money(c.deposit)}` : "Estimate total") + (d.dueDate ? ` · valid until ${fmtD(d.dueDate)}` : "") : owe ? (d.dueDate && d.dueDate > d.issueDate ? `Due ${fmtD(d.dueDate)}` : "Due on receipt") : st === "paid" ? "Paid in full — thank you!" : "Total"}</div>
     ${!est ? `<span class="pill ${esc(st)}" style="margin-bottom:14px">${esc(SG.LBL[st] || st)}</span>` : ""}
-    <div style="display:flex;flex-direction:column;gap:8px">${owe && S.payLink ? `<a class="btn ok" href="${esc(safeUrl(S.payLink))}" target="_blank" rel="noopener">${ico("pay")} Pay online</a>` : ""}
+    <div style="display:flex;flex-direction:column;gap:8px">${owe && SG.payLinkOf(d) ? `<a class="btn ok" href="${esc(safeUrl(SG.payLinkOf(d)))}" target="_blank" rel="noopener">${ico("pay")} Pay online</a>` : ""}
      <button class="btn pri" id="dPdf">${ico("pdf")} Download PDF</button><button class="btn" onclick="print()">Print</button>
      ${S.biz.email ? `<a class="btn" href="mailto:${esc(S.biz.email)}?subject=${encodeURIComponent(title + " " + d.number)}">Questions? Email us</a>` : ""}</div>
-    ${owe && !S.payLink ? `<p class="mute" style="font-size:14px;margin:14px 0 0">Payment options are listed at the bottom of the ${est ? "estimate" : "invoice"}.</p>` : ""}</aside></div></div></main>`;
+    ${owe && !SG.payLinkOf(d) ? `<p class="mute" style="font-size:14px;margin:14px 0 0">Payment options are listed at the bottom of the ${est ? "estimate" : "invoice"}.</p>` : ""}</aside></div></div></main>`;
   document.fonts.ready.then(() => { const s = $("#sheet"); if (s) s.innerHTML = SG.renderPages(d); });
   $("#dPdf").onclick = async e => { e.target.closest("button").disabled = true; try { SG.saveBlob(SG.docFileName(d), await SG.buildPDF(d)); } catch (er) { alert("Sorry — the PDF couldn’t be created."); } e.target.closest("button").disabled = false; };
 }
@@ -404,7 +454,9 @@ async function loadDoc(t) {
   if (!configured) return gone("This page isn’t connected yet.");
   try {
     const r = qs.get("r"), d = qs.get("d");
-    if (r && /^[A-Za-z0-9]{12,64}$/.test(r)) await loadReport(r);
+    const o = qs.get("o");
+    if (o && /^[A-Za-z0-9]{12,64}$/.test(o)) await loadOrder(o);
+    else if (r && /^[A-Za-z0-9]{12,64}$/.test(r)) await loadReport(r);
     else if (d && /^[A-Za-z0-9]{12,64}$/.test(d)) await loadDoc(d);
     else gone();
   } catch (e) { console.error(e); gone(e?.code === "permission-denied" ? null : "We couldn’t load this page. Check your connection and try again."); }

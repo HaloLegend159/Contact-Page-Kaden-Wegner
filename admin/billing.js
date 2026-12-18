@@ -1,11 +1,9 @@
 // SkyGuard admin — estimates & invoices with a guided flow: draft → send → accept → invoice → paid.
-import { fb, SG, state, S, $, $$, repRoute, docRoute, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
+import { fb, SG, state, S, $, $$, repRoute, docRoute, numberFor, swapPrefix, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
 
 const NUMF = ["discount", "taxRate", "depositPct"];
 const METHODS = ["Check", "Cash", "Card", "Bank transfer / ACH", "Zelle", "Venmo", "Other"];
 const pending = {}; // new, not-yet-saved documents by id
-const prefix = t => (t === "estimate" ? S().estPrefix : S().invPrefix) || (t === "estimate" ? "EST" : "SG");
-const nextNumber = (t, skip) => nextNum(prefix(t), state.docs, skip);
 const hasContent = d => d.client?.name || d.project?.title || (d.items || []).some(i => i.desc || +i.rate);
 const isSaved = d => state.docs.some(x => x.id === d.id);
 const fileSafe = s => String(s).replace(/[\\/:*?"<>|]/g, "").slice(0, 120);
@@ -19,15 +17,17 @@ export function normalizeDoc(d) {
 }
 function newDoc(type, job) {
   const t = today(), est = type === "estimate";
-  const d = { id: uid(), type, number: nextNumber(type), status: "draft", issueDate: t, dueDate: addDays(t, est ? S().estDays : S().invDays),
+  const d = { id: uid(), type, number: "", status: "draft", issueDate: t, dueDate: addDays(t, est ? S().estDays : S().invDays),
     client: blankClient(), project: { title: "", site: "", date: "", ref: "" }, items: [{ id: uid(), desc: "", detail: "", qty: 1, unit: "EA", rate: 0 }],
     discount: 0, discountType: "pct", taxRate: +S().taxRate || 0, depositPct: est ? (+S().depositPct || 0) : 0, paid: 0, payments: est ? undefined : [], advances: est ? undefined : [],
-    reqs: est ? S().estReqs : "", payTerms: est ? S().payTerms : "", notes: "", terms: est ? S().estTerms : S().invTerms, internal: "", jobId: "", createdAt: Date.now() };
+    reqs: est ? S().estReqs : "", payTerms: est ? S().payTerms : "", notes: "", terms: est ? S().estTerms : S().invTerms, internal: "", jobId: "", payLink: "", createdAt: Date.now() };
   if (job) {
     d.jobId = job.id; d.client = { ...blankClient(), ...clone(job.client) }; if (!d.client.address && job.site) d.client.address = job.site;
     d.project = { title: job.title || "", site: (job.site || "").replace(/\n/g, ", "), date: job.date || "", ref: "" };
     const s = S().services.find(x => x.name === job.service); if (s) d.items = [{ id: uid(), desc: s.name, detail: s.detail || "", qty: 1, unit: s.unit || "EA", rate: +s.rate || 0 }];
+    const sc = SG.scopeForService(job.service); if (sc && est && !d.notes) d.notes = sc.summary;
   }
+  d.number = numberFor(d, Object.values(pending));
   return d;
 }
 export function startDoc(type, job) { const d = newDoc(type, job); pending[d.id] = d; location.hash = docRoute(d); }
@@ -120,6 +120,7 @@ export function renderDoc(el, id, opts = {}) {
      ${f("number", "Number")}${f("project.ref", "PO / reference <small>(printed if filled)</small>")}${f("issueDate", "Date", { type: "date" })}${f("dueDate", est ? "Valid until" : "Due date", { type: "date" })}</div>
      <div class="quick" id="quickDue">${est ? [15, 30, 60].map(n => `<button class="chip" data-due="${n}">${n} days</button>`).join("") : `<button class="chip" data-due="0">On receipt</button><button class="chip" data-due="15">Net 15</button><button class="chip" data-due="30">Net 30</button>`}</div>
      <p class="mini">${est ? "Prints as “Valid until.”" : "The due date prints only when it’s after the invoice date."}</p>
+     ${!est ? `<label class="f" style="margin-top:12px">Payment link for this invoice <small>(prints where the closing text says {link}, and becomes the “Pay online” button)</small><input data-f="payLink" value="${esc(d.payLink || "")}" placeholder="https://… from Square, Stripe, PayPal or your bank"></label><p class="mini" id="payWarn" ${(d.payLink || !/\{link\}/.test(d.terms || "")) ? "hidden" : ""} style="color:var(--warn)">The closing text mentions {link}, but this invoice doesn’t have a payment link yet.</p>` : ""}
      ${!est ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="kindAdv" ${d.kind === "advance" ? "checked" : ""}><span>Advance invoice <small class="sub">— billed before the work; prints “ADVANCE INVOICE”</small></span></label>` : ""}</section>
     <section class="card card-b"><details><summary style="cursor:pointer;font-weight:700;font-size:16px">Wording on the document</summary><div class="grid2" style="margin-top:12px">
      ${f("notes", "Job description", { ta: 1, rows: 4, full: 1, ph: "What the job covers — who’s flying, what’s being captured, and the goal" })}
@@ -175,14 +176,14 @@ function renderSheet() {
 function bind(el) {
   el.oninput = e => {
     const t = e.target;
-    if (t.dataset.f) { let v = t.value; if (NUMF.includes(t.dataset.f)) v = v === "" ? "" : +v; const ks = t.dataset.f.split("."); let o = cur; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = v; if (t.dataset.f === "number") cur._numLocked = true; changed(["issueDate", "dueDate", "number"].includes(t.dataset.f)); return; }
+    if (t.dataset.f) { let v = t.value; if (NUMF.includes(t.dataset.f)) v = v === "" ? "" : +v; const ks = t.dataset.f.split("."); let o = cur; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = v; if (t.dataset.f === "number") cur._numLocked = true; if (t.dataset.f === "payLink" || t.dataset.f === "terms") { const w = $("#payWarn"); if (w) w.hidden = !!cur.payLink || !/\{link\}/.test(cur.terms || ""); } changed(["issueDate", "dueDate", "number"].includes(t.dataset.f)); return; }
     const row = t.closest(".item"); if (row && t.dataset.k) { const it = cur.items[+row.dataset.i], k = t.dataset.k; it[k] = (k === "qty" || k === "rate") ? (t.value === "" ? "" : +t.value) : t.value; row.querySelector(".amt").textContent = money(r2((+it.qty || 0) * (+it.rate || 0))); changed(); }
   };
   el.onchange = e => {
     const t = e.target;
     if (t.dataset.f === "client.name") { const prev = findClient(t.value); if (prev) { let n = 0; ["company", "email", "phone", "address"].forEach(k => { if (!cur.client[k] && prev[k]) { cur.client[k] = prev[k]; const x = el.querySelector(`[data-f="client.${k}"]`); if (x) x.value = prev[k]; n++; } }); if (n) { toast("Filled in saved client details"); changed(); } } }
-    if (t.id === "jobPick") { const j = state.jobs.find(x => x.id === t.value); cur.jobId = t.value; if (j) { if (!cur.client.name) { cur.client = { ...blankClient(), ...clone(j.client) }; } if (!cur.project.title) cur.project.title = j.title; if (!cur.project.site) cur.project.site = (j.site || "").replace(/\n/g, ", "); if (!cur.project.date) cur.project.date = j.date; renderDoc(curEl, cur.id, curOpts); } changed(); }
-    if (t.id === "kindAdv") { cur.kind = t.checked ? "advance" : ""; if (t.checked && cur.terms === S().invTerms) cur.terms = S().advTerms; if (!t.checked && cur.terms === S().advTerms) cur.terms = S().invTerms; const tt = el.querySelector('[data-f="terms"]'); if (tt) tt.value = cur.terms; changed(true); }
+    if (t.id === "jobPick") { const j = state.jobs.find(x => x.id === t.value); cur.jobId = t.value; if (j && statusOf(cur) === "draft") cur.number = numberFor(cur); if (j) { if (!cur.client.name) { cur.client = { ...blankClient(), ...clone(j.client) }; } if (!cur.project.title) cur.project.title = j.title; if (!cur.project.site) cur.project.site = (j.site || "").replace(/\n/g, ", "); if (!cur.project.date) cur.project.date = j.date; renderDoc(curEl, cur.id, curOpts); } changed(); }
+    if (t.id === "kindAdv") { cur.kind = t.checked ? "advance" : ""; { const nn = swapPrefix(cur.number, t.checked ? "AINV" : "INV"); if (nn !== cur.number) { cur.number = nn; const nf = el.querySelector('[data-f="number"]'); if (nf) nf.value = nn; } } if (t.checked && cur.terms === S().invTerms) cur.terms = S().advTerms; if (!t.checked && cur.terms === S().advTerms) cur.terms = S().invTerms; const tt = el.querySelector('[data-f="terms"]'); if (tt) tt.value = cur.terms; changed(true); }
   };
   el.onclick = async e => {
     const v = e.target.closest("[data-v]"); if (v) { edView = v.dataset.v; $(".editor").dataset.view = edView; $$(".ed-tabs button").forEach(b => b.classList.toggle("on", b === v)); return; }
@@ -232,7 +233,7 @@ async function sendModal() {
     const what = d.project?.title ? ` for ${d.project.title}` : "";
     const lines = est ? [`Here is your estimate ${d.number}${what} from ${S().biz.name}.`, `Total: ${money(c.total)}${c.deposit ? ` (deposit due: ${money(c.deposit)})` : ""}`]
       : s === "paid" ? [`Thank you — your payment for invoice ${d.number}${what} has been received. Your invoice shows it paid in full.`]
-      : [`Here is ${d.kind === "advance" ? "your advance invoice" : "your invoice"} ${d.number}${what} from ${S().biz.name}.`, `Amount due: ${money(c.balance)}${d.dueDate && d.dueDate > d.issueDate ? ` by ${fmtD(d.dueDate)}` : ""}`, S().payLink ? `Pay online: ${S().payLink}` : ""];
+      : [`Here is ${d.kind === "advance" ? "your advance invoice" : "your invoice"} ${d.number}${what} from ${S().biz.name}.`, `Amount due: ${money(c.balance)}${d.dueDate && d.dueDate > d.issueDate ? ` by ${fmtD(d.dueDate)}` : ""}`, SG.payLinkOf(d) ? `Pay online: ${SG.payLinkOf(d)}` : ""];
     return `Hi ${firstName(d.client.name)},\n\n${lines.filter(Boolean).join("\n")}\n\n${link ? `View or download it here: ${link}\n\n` : ""}If you have any questions, just reply to this email or call ${S().biz.phone}.\n\nThanks,\n${signature()}`;
   };
   const subj = () => `${S().biz.name} ${title} ${d.number}${d.project?.title ? " — " + d.project.title : ""}`;
@@ -273,7 +274,7 @@ async function convert() {
   const est = cur, t = today(), advs = advancesFor(est.id);
   const inv = { ...clone(est), id: uid(), type: "invoice", status: "draft", issueDate: t, dueDate: addDays(t, S().invDays), paid: 0, payments: [], depositPct: 0, terms: S().invTerms, reqs: "", payTerms: "", notes: "",
     fromEstimate: est.number, estId: est.id, kind: "", advances: advs.map(a => ({ id: a.id, number: a.number, amount: calc(a).total })), createdAt: Date.now(), internal: [est.internal, `From estimate ${est.number}.`].filter(Boolean).join("\n") };
-  delete inv._numLocked; delete inv.shareToken; delete inv.sentAt; inv.number = nextNumber("invoice");
+  delete inv._numLocked; delete inv.shareToken; delete inv.sentAt; inv.payLink = ""; inv.number = numberFor(inv, [], est);
   est.status = "invoiced";
   try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); location.hash = docRoute(inv); }
   catch (e) { toast("Couldn’t create the invoice — check your connection"); }
@@ -294,8 +295,9 @@ function advanceModal() {
       $("#aGo", ov).onclick = async () => {
         const amt = r2(+$("#aAmt", ov).value || 0), pct = +$("#aPct", ov).value || 0; if (!(amt > 0)) return toast("Enter an amount");
         const est = cur, full = Math.abs(amt - total) < .005, inv = newDoc("invoice");
-        Object.assign(inv, { kind: "advance", estId: est.id, fromEstimate: est.number, jobId: est.jobId || "", client: clone(est.client), project: clone(est.project), taxRate: 0, discount: 0, terms: S().advTerms, internal: `Advance on estimate ${est.number}.`,
+        Object.assign(inv, { kind: "advance", estId: est.id, fromEstimate: est.number, jobId: est.jobId || "", client: clone(est.client), project: clone(est.project), taxRate: 0, discount: 0, terms: S().advTerms, internal: `Advance on estimate ${est.number}.`, payLink: "",
           items: [{ id: uid(), desc: full ? "Advance payment (full amount)" : `Advance payment (${Number.isInteger(pct) ? pct : pct.toFixed(1)}%)`, detail: `For Estimate ${est.number}, total ${money(total)}. Credited on your final invoice.`, qty: 1, unit: "EA", rate: amt }] });
+        inv.number = numberFor(inv, [], est);
         if (est.status === "draft" || est.status === "sent") est.status = "accepted";
         close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); location.hash = docRoute(inv); } catch (e) { toast("Couldn’t create it — check your connection"); }
       };
@@ -303,7 +305,7 @@ function advanceModal() {
 }
 async function duplicate() {
   await saveNow().catch(() => {}); const t = today(), d = { ...clone(cur), id: uid(), status: "draft", issueDate: t, dueDate: addDays(t, cur.type === "estimate" ? S().estDays : S().invDays), paid: 0, payments: cur.type === "invoice" ? [] : undefined, advances: cur.type === "invoice" ? [] : undefined, createdAt: Date.now() };
-  delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.number = nextNumber(d.type); pending[d.id] = d; cur = null; location.hash = docRoute(d); toast("Duplicated as " + d.number);
+  delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.payLink = ""; d.number = numberFor(d, Object.values(pending)); pending[d.id] = d; cur = null; location.hash = docRoute(d); toast("Duplicated as " + d.number);
 }
 async function del() {
   if (!await confirmBox(`Delete ${cur.number}?`, "This removes it from your documents. If it was shared, the client link stops working. This can’t be undone.", "Delete", true)) return;

@@ -1,5 +1,5 @@
 // SkyGuard admin — jobs. Each job is the hub for its schedule, report and billing.
-import { fb, SG, state, S, $, $$, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
+import { fb, SG, state, S, $, $$, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
 import { startDoc, renderDoc, nextHint } from "./billing.js";
 import { newReportFor, renderReport } from "./reports.js";
 
@@ -9,8 +9,9 @@ const PIPE = ["Scheduled", "Flown", "Report delivered", "Invoiced", "Paid"];
 let mode = localStorage.getItem("sg_jobs") || "upcoming", monthOff = 0, q = "";
 
 export const autoTitle = j => j.title?.trim() || `${j.service || "Inspection"}${(j.site || j.client?.name) ? " — " + ((j.site || "").split("\n")[0] || j.client.name) : ""}`;
-const jobLine = j => [j.date ? fmtD(j.date) + (j.time ? " " + fmtTime(j.time) : "") : "No date yet", j.client?.name, (j.site || "").split("\n")[0]].filter(Boolean).join(" · ");
+const jobLine = j => [j.date ? fmtD(j.date) + (j.time ? " " + fmtTime(j.time) : "") : "No date yet", j.client?.name, (j.site || "").split("\n")[0], j.dueDate ? "due " + fmtD(j.dueDate) : ""].filter(Boolean).join(" · ");
 const repOf = j => state.reports.find(r => r.jobId === j.id);
+const photosOnlyJob = j => (SG.scopeOf(repOf(j)?.scope) || SG.scopeForService(j.service))?.report === false;
 const docsOf = j => state.docs.filter(d => d.jobId === j.id).sort((a, b) => (a.issueDate || "").localeCompare(b.issueDate || "") || (a.createdAt || 0) - (b.createdAt || 0));
 
 /* where a job stands, and what to do next */
@@ -102,7 +103,9 @@ export function newJob(date, prefill = {}) {
 /* ---------- job page ---------- */
 let J = null; // working copy of the open job
 const saveJob = debounce(async () => {
-  if (!J) return; J.updatedAt = Date.now(); const out = clone(J);
+  if (!J) return; J.updatedAt = Date.now();
+  const live = state.jobs.find(x => x.id === J.id); for (const k of ["billNo", "orderToken"]) if (live?.[k] && !J[k]) J[k] = live[k];
+  const out = clone(J);
   const st = $("#jState"); try { if (st) st.textContent = "Saving…"; await fb.put("jobs/" + out.id, out); const k = state.jobs.findIndex(x => x.id === out.id); if (k >= 0) state.jobs[k] = out; if (st) st.textContent = "Saved"; drawJobHead(); } catch (e) { if (st) st.textContent = "Not saved — check connection"; }
 }, 700);
 
@@ -119,7 +122,7 @@ export function renderJob(el, id, tab = "overview", sub, sub2) {
   const box = $("#jobTab");
   if (tab === "report") {
     const rep = repOf(J);
-    if (!rep) { box.innerHTML = `<div class="card"><div class="empty"><b>No report yet</b>Start it once the photos are in — it picks up the client and property from this job.<div style="margin-top:14px"><button class="btn pri lg" id="startRep">${ico("plus")} Start the report</button></div></div></div>`; $("#startRep").onclick = () => newReportFor(J); }
+    if (!rep) { box.innerHTML = `<div class="card"><div class="empty"><b>No report yet</b>Start it once the photos are in — it picks up the client and property from this job.<div style="margin-top:14px"><button class="btn pri lg" id="startRep">${ico("plus")} Start the report</button></div></div></div>`; $("#startRep").onclick = e => { e.currentTarget.disabled = true; newReportFor(J); }; }
     else renderReport(box, rep.id, sub, { embedded: true, base: `#/jobs/${id}/report`, home: `#/jobs/${id}` });
   } else if (tab === "billing") {
     if (sub) renderDoc(box, sub, { back: { href: `#/jobs/${id}/billing`, label: "All billing for this job" }, home: `#/jobs/${id}/billing`, embedded: true });
@@ -139,14 +142,17 @@ const rerender = () => renderJob($("#view"), J.id, window._jobTab, ...location.h
 export function drawJobHead() {
   if (!J || !$("#jPipe")) return; const s = jobState(J), id = J.id, tab = window._jobTab;
   $("#jTitle").innerHTML = `${esc(autoTitle(J))} <span class="pill ${s.cls}" style="vertical-align:middle">${esc(s.label)}</span>`;
-  $("#jSub").textContent = jobLine(J);
-  $("#jPipe").innerHTML = `<div class="pipe">${PIPE.map((p, i) => `<div class="ps ${s.done[i] ? "done" : ""} ${i === s.step && J.status !== "cancelled" ? "cur" : ""}"><i>${s.done[i] ? "✓" : i + 1}</i><span>${p}</span></div>`).join("")}</div>
+  const ono = jobNoLabel(state.jobs.find(x => x.id === J.id) || J);
+  $("#jSub").innerHTML = `${ono ? `<b>Job ${esc(ono)}</b> · ` : ""}${esc(jobLine(J))}${SG.scopeForService(J.service) && !autoTitle(J).includes(SG.scopeForService(J.service).title) ? ` · ${esc(SG.scopeForService(J.service).title)}` : ""}`;
+  const photosOnly = (SG.scopeOf(s.rep?.scope) || SG.scopeForService(J.service))?.report === false;
+  $("#jPipe").innerHTML = `<div class="pipe">${PIPE.map(p => photosOnly && p === "Report delivered" ? "Photos delivered" : p).map((p, i) => `<div class="ps ${s.done[i] ? "done" : ""} ${i === s.step && J.status !== "cancelled" ? "cur" : ""}"><i>${s.done[i] ? "✓" : i + 1}</i><span>${p}</span></div>`).join("")}</div>
     <div class="nextbar"><div><b>Next</b> ${esc(s.next.msg)}</div><div class="row">${s.next.btns.map(([t, a, pri]) => `<button class="btn ${pri ? "pri" : ""}" data-jact="${a}">${esc(t)}</button>`).join("")}</div></div>`;
   const rep = s.rep, docs = s.docs;
   $("#jTabs").innerHTML = [["overview", "Overview", ""], ["report", "Report", rep ? SG.STAGES[rep.stage || 0].t : "not started"], ["billing", "Billing", docs.length ? (s.bal ? money(s.bal) + " owed" : docs.length + " doc" + (docs.length > 1 ? "s" : "")) : "none yet"]]
     .map(([k, t, n]) => `<a href="#/jobs/${id}${k === "overview" ? "" : "/" + k}" class="${tab === k ? "on" : ""}">${t}${n ? `<span class="n">${esc(n)}</span>` : ""}</a>`).join("");
   const c = J.client || {};
-  $("#jQuick").innerHTML = `${J.site ? `<a class="btn sm" href="${mapsUrl(J.site)}" target="_blank" rel="noopener">${ico("map")} Directions</a>` : ""}${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone.replace(/[^\d+]/g, ""))}">Call</a><a class="btn sm" href="${smsto(c.phone, "")}">${ico("msg")} Text</a>` : ""}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">${ico("mail")} Email</a>` : ""}`;
+  const live = state.jobs.find(x => x.id === J.id) || J;
+  $("#jQuick").innerHTML = `<button class="btn sm ${live.orderToken ? "" : "pri"}" data-jact="order">${ico("link")} ${live.orderToken ? "My Order link" : "Share My Order"}</button>${J.site ? `<a class="btn sm" href="${mapsUrl(J.site)}" target="_blank" rel="noopener">${ico("map")} Directions</a>` : ""}${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone.replace(/[^\d+]/g, ""))}">Call</a><a class="btn sm" href="${smsto(c.phone, "")}">${ico("msg")} Text</a>` : ""}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">${ico("mail")} Email</a>` : ""}`;
 }
 function confirmText() { const j = J; return `Hi ${firstName(j.client?.name)}, this confirms your SkyGuard drone inspection${j.site ? " at " + j.site.split("\n")[0] : ""}${j.date ? " on " + dayName(j.date) : ""}${j.time ? " at " + fmtTime(j.time) : ""}. Flights depend on the weather — if conditions aren’t safe we’ll reach out to reschedule. Reply here with any questions.\n\n${signature()}`; }
 async function doJobAct(a) {
@@ -156,6 +162,7 @@ async function doJobAct(a) {
   if (a === "flown") { J.status = "completed"; J.checklist = { ...J.checklist }; await saveJob.flush(); toast("Marked as flown"); const rep = repOf(J); if (!rep) return newReportFor({ ...J, title: autoTitle(J) }); location.hash = repRoute(rep); return; }
   if (a === "reopen") { J.status = "scheduled"; await saveJob.flush(); return rerender(); }
   if (a === "report") return location.hash = `#/jobs/${id}/report`;
+  if (a === "order") return orderModal();
   if (a === "startrep") return newReportFor({ ...J, title: autoTitle(J) });
   if (a.startsWith("doc:")) return location.hash = `#/jobs/${id}/billing/${a.slice(4)}`;
   if (a === "ics") return SG.saveBlob(`${autoTitle(J).replace(/[\\/:*?"<>|]/g, "").slice(0, 80)}.ics`, new Blob([icsFor({ ...J, title: autoTitle(J) })], { type: "text/calendar" }));
@@ -171,10 +178,26 @@ async function doJobAct(a) {
       } });
   }
 }
+function orderModal() {
+  const live = state.jobs.find(x => x.id === J.id) || J, c = J.client || {};
+  const draw = ov => {
+    const tok = live.orderToken, link = tok ? orderLink(tok) : "";
+    const msg = `Hi ${firstName(c.name)}, here’s your SkyGuard order page. You can check the status of your inspection, see and download your report and photos when they’re ready, and view your estimate and invoices:\n\n${link}\n\n${signature()}`;
+    $(".modal-b", ov).innerHTML = tok ? `<p style="margin:0 0 12px">${esc(firstName(c.name))}’s private order page shows the job status, the report and photos when ready, and every estimate and invoice you’ve sent. It updates on its own.</p>
+      <div class="sharebox"><input readonly value="${esc(link)}" onclick="this.select()" aria-label="My Order link"><button class="btn sm pri" id="oCopy">Copy</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open</a></div>
+      <div class="row" style="margin-top:12px">${c.email ? `<a class="btn" href="${mailto(c.email, "Your SkyGuard order" + (jobNoLabel(live) ? " #" + jobNoLabel(live) : ""), msg)}">${ico("mail")} Email ${esc(firstName(c.name))}</a>` : ""}${c.phone ? `<a class="btn" href="${smsto(c.phone, msg)}">${ico("msg")} Text</a>` : ""}<button class="btn ghost" id="oMsg">Copy message</button><span class="spacer"></span><button class="btn danger" id="oOff">Turn off</button></div>
+      <p class="mini">Drafts never show. Estimates and invoices appear once you mark them sent.</p>`
+      : `<p style="margin:0 0 12px">Give ${esc(firstName(c.name))} one link to follow this job: status, flight date, report and photos, and estimates and invoices with pay buttons.</p><button class="btn pri lg" id="oOn">${ico("link")} Create My Order link</button>`;
+    $("#oOn", ov)?.addEventListener("click", async e => { e.target.disabled = true; try { live.orderToken = J.orderToken = token(); await fb.merge("jobs/" + J.id, { orderToken: live.orderToken }); await publishOrder(live); markOrderSynced(live); draw(ov); drawJobHead(); toast("My Order link is on"); } catch (er) { e.target.disabled = false; toast("Couldn’t create the link — check your connection"); } });
+    $("#oCopy", ov)?.addEventListener("click", () => copy(link)); $("#oMsg", ov)?.addEventListener("click", () => copy(msg, "Message copied"));
+    $("#oOff", ov)?.addEventListener("click", async () => { if (!await confirmBox("Turn off the My Order link?", "The link will stop working. You can make a new one any time.", "Turn off", true)) return; try { await fb.remove("public_orders/" + live.orderToken); live.orderToken = J.orderToken = ""; await fb.merge("jobs/" + J.id, { orderToken: "" }); drawJobHead(); toast("My Order link turned off"); } catch (er) { toast("Couldn’t turn it off — check your connection"); } });
+  };
+  modal({ title: "My Order page", body: "", onMount: ov => draw(ov) });
+}
 async function deleteJob() {
   const s = jobState(J);
   if (!await confirmBox("Delete this job?", s.rep || s.docs.length ? "Its report and billing are kept — you’ll still find them under Reports and Billing." : "This can’t be undone.", "Delete job", true)) return;
-  saveJob.cancel(); try { await fb.remove("jobs/" + J.id); state.jobs = state.jobs.filter(x => x.id !== J.id); J = null; window._leave = null; location.hash = "#/jobs"; toast("Job deleted"); } catch (e) { toast("Couldn’t delete — check your connection"); }
+  saveJob.cancel(); try { const lv = state.jobs.find(x => x.id === J.id); if (lv?.orderToken) await fb.remove("public_orders/" + lv.orderToken).catch(() => {}); await fb.remove("jobs/" + J.id); state.jobs = state.jobs.filter(x => x.id !== J.id); J = null; window._leave = null; location.hash = "#/jobs"; toast("Job deleted"); } catch (e) { toast("Couldn’t delete — check your connection"); }
 }
 
 function overviewTab(box) {
@@ -187,6 +210,7 @@ function overviewTab(box) {
      <label class="f">Date${v("date", { type: "date" })}</label><label class="f">Start time${v("time", { type: "time" })}</label>
      <label class="f">Service<select data-j="service">${svcOpts.map(x => `<option ${x === j.service ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="">Other…</option></select></label>
      <label class="f">Expected length (hrs)<input data-j="duration" type="number" step="0.25" min="0" value="${esc(j.duration ?? 1)}"></label>
+     <label class="f">Due date <small>(when the ${photosOnlyJob(j) ? "photos are" : "report is"} due to the client)</small>${v("dueDate", { type: "date" })}</label><span></span>
      <label class="f full">Property address${v("site", { ta: 1, ph: "123 Main St, Omaha, NE 68144" })}</label>
      <label class="f full">Job name <small>(optional — made from the service and address)</small>${v("title", { ph: autoTitle({ ...j, title: "" }) })}</label></div></section>
     <section class="card card-b"><h3 style="margin-bottom:10px">Pre-flight checklist</h3><div class="checklist">${CHECKS.map(([k, t]) => `<label class="chk"><input type="checkbox" data-chk="${k}" ${j.checklist?.[k] ? "checked" : ""}> ${t}</label>`).join("")}</div></section>
@@ -214,6 +238,7 @@ function overviewTab(box) {
     const t = e.target;
     if (t.dataset.j === "client.name") { const c = findClient(t.value); if (c) { for (const k of ["company", "phone", "email", "address"]) if (!J.client[k] && c[k]) { J.client[k] = c[k]; const f = box.querySelector(`[data-j="client.${k}"]`); if (f) f.value = c[k]; } saveJob(); } }
     if (t.dataset.j === "service" && t.value === "") { const n = prompt("Service name:"); if (n) { J.service = n; t.insertAdjacentHTML("afterbegin", `<option selected>${esc(n)}</option>`); saveJob(); } else t.value = J.service; }
+    if (t.dataset.j === "dueDate") { const rp = repOf(J); if (rp) { rp.expectedDate = t.value; fb.merge("reports/" + rp.id, { expectedDate: t.value }).catch(() => {}); } }
     if (t.dataset.j === "date" && t.value && !J.time) { J.time = "10:00"; box.querySelector('[data-j="time"]').value = "10:00"; saveJob(); }
   };
 }

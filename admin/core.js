@@ -118,13 +118,49 @@ export function nextNum(p, list, skip) {
   return `${p}-${y}-${String(max + 1).padStart(3, "0")}`;
 }
 
+/* ---------- job numbers: EST / AINV / INV / RPT-YEAR-### share one number per job, starting at 501 each year ---------- */
+const NUMRE = /^(EST|INV|AINV|RPT)-(\d{4})-(\d+)/;
+export const docPrefix = d => d.type === "estimate" ? "EST" : d.kind === "advance" ? "AINV" : "INV";
+export function nextJobNo(year = new Date().getFullYear()) {
+  let max = (+S().numStart || 501) - 1;
+  const see = n => { const m = NUMRE.exec(n || ""); if (m && +m[2] === year) max = Math.max(max, +m[3]); };
+  state.docs.forEach(d => see(d.number)); state.reports.forEach(r => see(r.number));
+  state.jobs.forEach(j => { if (j.billNo?.year === year) max = Math.max(max, +j.billNo.n); });
+  return max + 1;
+}
+/* the job's number — given out the first time something is billed or reported on it */
+export function jobNo(job) {
+  const y = new Date().getFullYear();
+  if (job.billNo?.n) return job.billNo;
+  const live = state.jobs.find(j => j.id === job.id);
+  if (live?.billNo?.n) { job.billNo = live.billNo; return job.billNo; }
+  job.billNo = { year: y, n: nextJobNo(y) };
+  if (live) { live.billNo = job.billNo; fb.merge("jobs/" + job.id, { billNo: job.billNo }).catch(() => {}); }
+  return job.billNo;
+}
+export const jobNoLabel = j => j?.billNo?.n ? `${j.billNo.year}-${j.billNo.n}` : "";
+/* a number for a document: same job → same number; a second doc of the same kind gets -2, -3… */
+export function numberFor(d, others = [], from) {
+  const pfx = docPrefix(d); let year, n;
+  const m = from && NUMRE.exec(from.number || "");
+  const job = d.jobId && state.jobs.find(j => j.id === d.jobId);
+  if (job) ({ year, n } = jobNo(job));
+  else if (m) { year = +m[2]; n = +m[3]; }
+  else { year = new Date().getFullYear(); n = nextJobNo(year); }
+  const base = `${pfx}-${year}-${n}`, taken = new Set([...state.docs, ...others].filter(x => x.id !== d.id).map(x => x.number));
+  if (!taken.has(base)) return base;
+  for (let k = 2; ; k++) if (!taken.has(`${base}-${k}`)) return `${base}-${k}`;
+}
+export const swapPrefix = (num, pfx) => NUMRE.test(num || "") ? String(num).replace(/^(EST|INV|AINV|RPT)/, pfx) : num;
+
 /* ---------- publishing (customer pages) ---------- */
-const publicSettings = () => { const s = S(); return { biz: s.biz, logo: s.logo === "default" ? "default" : s.logo, noLogo: s.noLogo, logoLine1: s.logoLine1, logoLine2: s.logoLine2, payLink: s.payLink, ownerName: s.ownerName || "" }; };
+const publicSettings = () => { const s = S(); return { biz: s.biz, logo: s.logo === "default" ? "default" : s.logo, noLogo: s.noLogo, logoLine1: s.logoLine1, logoLine2: s.logoLine2, payLink: "", ownerName: s.ownerName || "" }; };
 export function publicDoc(d) {
   const x = clone(d); delete x.internal; delete x._numLocked; delete x.shareToken;
   x.client = { name: d.client?.name || "", company: d.client?.company || "", address: d.client?.address || "" };
   x.project = { ref: d.project?.ref || "", title: d.project?.title || "", site: d.project?.site || "" };
   x.payments = (d.payments || []).map(p => ({ date: p.date, amount: p.amount }));
+  x.payLink = SG.payLinkOf(d);
   return x;
 }
 export async function publishDoc(d) {
@@ -167,6 +203,38 @@ export async function publishReport(rep, photos) {
   return size;
 }
 export const unpublishReport = rep => rep.token ? fb.remove("public_reports/" + rep.token) : Promise.resolve();
+
+/* ---------- My Order page: one link per job with status, report and billing ---------- */
+export const orderLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?o=${t}`;
+export function orderSnapshot(job) {
+  const rep = state.reports.find(r => r.jobId === job.id), sc = SG.scopeOf(rep?.scope) || SG.scopeForService(job.service);
+  const docs = state.docs.filter(d => d.jobId === job.id && !["draft", "void"].includes(statusOf(d))).sort((a, b) => (a.issueDate || "").localeCompare(b.issueDate || ""));
+  const invs = docs.filter(d => d.type === "invoice");
+  const rs = rep?.stage || 0, flown = job.status === "completed" || rs >= 1, delivered = rs >= 5 && !!rep?.published;
+  const paid = invs.length > 0 && invs.every(d => statusOf(d) === "paid");
+  const pdf = rep?.published ? (rep.files || []).find(f => f.autoPdf) || (rep.files || []).find(f => f.type === "application/pdf") : null;
+  return { v: 1, kind: "order", number: jobNoLabel(job), title: job.title || "", service: sc?.title || job.service || "", scope: sc ? { title: sc.title, summary: sc.summary, deliverables: sc.deliverables } : null,
+    site: job.site || "", client: { name: job.client?.name || "", company: job.client?.company || "" }, date: job.date || "", time: job.time || "", dueDate: job.dueDate || "", cancelled: job.status === "cancelled",
+    steps: [!!job.date, flown, delivered, invs.length > 0, paid],
+    report: rep ? { stage: rs, stageNote: rep.stageNote || "", expectedDate: rep.expectedDate || job.dueDate || "", photoCount: rep.photoCount || 0, published: !!rep.published, shared: !!rep.shared, token: rep.shared ? rep.token : "", pdfUrl: pdf?.url || "", photosOnly: sc ? !sc.report : false } : null,
+    docs: docs.map(d => { const c = calc(d); return { token: d.shareToken || "", type: d.type, kind: d.kind || "", number: d.number, issueDate: d.issueDate, dueDate: d.dueDate, total: c.total, balance: c.balance, status: statusOf(d), payLink: d.type === "invoice" ? SG.payLinkOf(d) : "" }; }),
+    settings: publicSettings(), updatedAt: Date.now() };
+}
+export async function publishOrder(job) {
+  if (!job.orderToken) return;
+  for (const d of state.docs.filter(d => d.jobId === job.id && !["draft", "void"].includes(statusOf(d)) && !d.shareToken)) { await publishDoc(d); await fb.put("docs/" + d.id, d); }
+  await fb.put("public_orders/" + job.orderToken, orderSnapshot(job));
+}
+/* keep every My Order page in step with the job, its report and its billing */
+const orderSig = {};
+export const syncOrders = debounce(async () => {
+  for (const j of state.jobs.filter(j => j.orderToken)) {
+    const snap = orderSnapshot(j); delete snap.updatedAt; const sig = JSON.stringify(snap);
+    if (orderSig[j.id] === sig) continue;
+    try { await publishOrder(j); orderSig[j.id] = sig; } catch (e) { console.warn("order sync", e); }
+  }
+}, 2500);
+export const markOrderSynced = j => { const s = orderSnapshot(j); delete s.updatedAt; orderSig[j.id] = JSON.stringify(s); };
 
 /* ---------- ICS calendar file ---------- */
 export function icsFor(job) {

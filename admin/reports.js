@@ -1,5 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
-import { fb, SG, state, S, $, $$, repRoute, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
+import { fb, SG, state, S, $, $$, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
 
 const STAGES = SG.STAGES;
 export const CATS = ["Overview", "Front elevation", "Rear elevation", "Left elevation", "Right elevation", "Roof slopes", "Ridges & hips", "Valleys", "Flashing & penetrations", "Chimney", "Vents & pipe boots", "Gutters & downspouts", "Skylights", "Damage close-ups", "Siding & exterior", "Other"];
@@ -41,14 +41,28 @@ function pickJob() {
     foot: `<button class="btn" id="blank">Start without a job</button>`,
     onMount: (ov, close) => { ov.onclick = e => { const b = e.target.closest("[data-j]"); if (b) { close(); newReportFor(state.jobs.find(j => j.id === b.dataset.j)); } if (e.target.closest("#blank")) { close(); newReportFor(null); } if (e.target === ov || e.target.closest("[data-close]")) close(); }; } });
 }
+export const scopeSections = key => key === "comprehensive" ? [SG.newSection("top"), SG.newSection("side"), { ...SG.newSection("annotated"), title: "Roof Area 1" }, SG.newSection("recs")]
+  : key === "basic" ? [SG.newSection("top"), { ...SG.newSection("photos"), title: "Damaged Components & Areas", layout: "4" }] : [];
+function pickScope(job) {
+  return new Promise(res => { let done = false;
+    const m = modal({ title: "What kind of report?", body: `<div class="linked">${SG.SCOPES.map(sc => `<button class="lk" data-sc="${sc.key}"><span class="grow"><b>${esc(sc.title)}</b><br><small class="sub">${esc(sc.short)}</small></span></button>`).join("")}</div><p class="mini">This sets up the report pages, wording and limitations for that service. You can change it later on the Overview tab.</p>`,
+      onMount: (ov, close) => ov.addEventListener("click", e => { const b = e.target.closest("[data-sc]"); if (b) { done = true; close(); res(SG.scopeOf(b.dataset.sc)); } }) });
+    const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); if (!done) res(null); } }); obs.observe(document.body, { childList: true }); });
+}
+const creating = new Set();
 export async function newReportFor(job) {
   const existing = job && state.reports.find(r => r.jobId === job.id); if (existing) { location.hash = repRoute(existing); return; }
-  const t = today(), svc = job?.service || "";
-  const r = { id: uid(), token: token(), jobId: job?.id || "", number: nextNum("RPT", state.reports), title: svc ? titleCase(svc.replace(/\breport\b/i, "").trim()) + " Report" : "Roof Inspection Report",
-    client: job ? clone(job.client) : blankClient(), site: job?.site || "", inspectionDate: job?.date || t, expectedDate: SG.addDays(job?.date || t, 2),
+  const key = job?.id || "_none"; if (creating.has(key)) return; creating.add(key);
+  try { await createReport(job); } finally { creating.delete(key); }
+}
+async function createReport(job) {
+  const sc = SG.scopeForService(job?.service) || await pickScope(job); if (!sc) return;
+  const t = today(), y = new Date().getFullYear(), no = job ? jobNo(job) : { year: y, n: nextJobNo(y) };
+  const r = { id: uid(), token: token(), jobId: job?.id || "", scope: sc.key, number: `RPT-${no.year}-${no.n}`, title: sc.title,
+    client: job ? clone(job.client) : blankClient(), site: job?.site || "", inspectionDate: job?.date || t, expectedDate: job?.dueDate || SG.addDays(job?.date || t, 2),
     stage: job?.status === "completed" ? 1 : 0, stageNote: "", stageLog: { 0: t, ...(job?.status === "completed" ? { 1: t } : {}) }, shared: false, published: false,
     condition: "", summary: "", recommendations: "", details: [{ k: "Roof type", v: "" }, { k: "Approximate roof age", v: "" }, { k: "Stories", v: "" }, { k: "Weather at time of flight", v: "" }, { k: "Remote pilot", v: S().pilot || "" }, { k: "Aircraft", v: S().aircraft || "" }],
-    sections: SG.defaultSections(), findings: [], files: [], links: [], docIds: job ? state.docs.filter(d => d.jobId === job.id).map(d => d.id) : [], coverPhotoId: "", photoCount: 0, coverThumb: "", createdAt: Date.now(), updatedAt: Date.now() };
+    sections: scopeSections(sc.key), disclaimer: SG.scopeDisclaimer(sc), findings: [], files: [], links: [], docIds: job ? state.docs.filter(d => d.jobId === job.id).map(d => d.id) : [], coverPhotoId: "", photoCount: 0, coverThumb: "", createdAt: Date.now(), updatedAt: Date.now() };
   try { await fb.put("reports/" + r.id, r); state.reports.push(r); location.hash = repRoute(r); } catch (e) { toast("Couldn’t create the report — check your connection"); }
 }
 
@@ -115,11 +129,11 @@ export function renderReport(el, id, tab, opts = {}) {
     <input class="in" id="rTitle" value="${esc(R.title)}" aria-label="Report title" style="font-size:22px;font-weight:700;border-color:transparent;background:none;padding-left:0">
     <div class="sub" id="rSub"></div>
     <div class="stepper" style="margin-top:14px" id="stepper"></div>
-    <div class="grid3" style="margin-top:14px"><label class="f">Expected delivery<input type="date" data-r="expectedDate" value="${esc(R.expectedDate || "")}"></label><label class="f" style="grid-column:span 2">Message to client on the progress page <small>(optional)</small><input data-r="stageNote" value="${esc(R.stageNote || "")}" placeholder="e.g. Flight went great — expect your report by Friday."></label></div>
+    <div class="grid3" style="margin-top:14px"><label class="f">Due date <small>(shown to the client)</small><input type="date" data-r="expectedDate" value="${esc(R.expectedDate || "")}"></label><label class="f" style="grid-column:span 2">Message to client on the progress page <small>(optional)</small><input data-r="stageNote" value="${esc(R.stageNote || "")}" placeholder="e.g. Flight went great — expect your report by Friday."></label></div>
    </div>
    <div class="tabs" id="rTabs"></div><div id="tab"></div>`;
   drawHeadBits(); drawTab();
-  el.oninput = e => { const t = e.target; if (t.id === "rTitle") { R.title = t.value; change(); } if (t.dataset.r && t.closest("#tab") === null) { R[t.dataset.r] = t.value; change(); } };
+  el.oninput = e => { const t = e.target; if (t.id === "rTitle") { R.title = t.value; change(); } if (t.dataset.r && t.closest("#tab") === null) { R[t.dataset.r] = t.value; change(); if (t.dataset.r === "expectedDate" && R.jobId) { const j = state.jobs.find(x => x.id === R.jobId); if (j) { j.dueDate = t.value; fb.merge("jobs/" + j.id, { dueDate: t.value }).catch(() => {}); } } } };
   el.onclick = e => {
     const s = e.target.closest("[data-stage]"); if (s) return setStage(+s.dataset.stage);
     const tb = e.target.closest("[data-tab]"); if (tb) { ctx.tab = tb.dataset.tab; history.replaceState(null, "", `${ctx.base}/${ctx.tab}`); drawHeadBits(); drawTab(); return; }
@@ -176,6 +190,8 @@ function tabOverview(box) {
   const R = ctx.R, conds = Object.entries(SG.COND);
   box.innerHTML = `<div class="cols">
    <section class="card card-b" style="display:flex;flex-direction:column;gap:14px">
+    <label class="f">Service <small>— sets the report type, wording and limitations</small><select id="scopeSel">${SG.SCOPES.map(sc => `<option value="${sc.key}" ${R.scope === sc.key ? "selected" : ""}>${esc(sc.title)}</option>`).join("")}${R.scope ? "" : `<option value="" selected>Not set</option>`}</select></label>
+    ${SG.scopeOf(R.scope) ? `<details class="more" style="margin-top:0;border-top:0;padding-top:0"><summary>What this service includes</summary><p class="mini" style="margin:0 0 6px">${esc(SG.scopeOf(R.scope).summary)}</p><ul class="mini" style="margin:0;padding-left:18px">${SG.scopeOf(R.scope).deliverables.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}
     <div><div class="sub" style="font-weight:600;margin-bottom:6px">Overall condition</div><div class="chips" id="cond">${conds.map(([k, c]) => `<button class="chip ${R.condition === k ? "on" : ""}" data-cond="${k}" style="${R.condition === k ? `background:${c.c};border-color:${c.c}` : ""}">${c.t}</button>`).join("")}</div></div>
     <label class="f">Summary <small>— the first thing your client reads</small><textarea data-o="summary" rows="7" placeholder="Plain-language overview: what was inspected, the overall condition, and the most important findings.">${esc(R.summary || "")}</textarea></label>
     <label class="f">Recommendations <small>(optional)</small><textarea data-o="recommendations" rows="4" placeholder="Next steps for the homeowner, contractor or adjuster.">${esc(R.recommendations || "")}</textarea></label>
@@ -197,7 +213,13 @@ function tabOverview(box) {
     if (t.dataset.o) { const ks = t.dataset.o.split("."); let o = R; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = t.value; change(); if (["number", "site", "client.name", "inspectionDate"].includes(t.dataset.o)) drawHeadBits(); }
     const dr = t.closest("[data-di]"); if (dr && t.dataset.dk) { R.details[+dr.dataset.di][t.dataset.dk] = t.value; change(); }
   };
-  box.onchange = e => { if (e.target.dataset.o === "client.name") { const c = findClient(e.target.value); if (c) { R.client = { ...c, ...Object.fromEntries(Object.entries(R.client).filter(([, v]) => v)) }; delete R.client.t; change(); tabOverview(box); } } };
+  box.onchange = e => {
+    if (e.target.id === "scopeSel") { const old = SG.scopeOf(R.scope), nw = SG.scopeOf(e.target.value); if (!nw) return;
+      if (!R.title || R.title === old?.title || R.title === "Roof Inspection Report") R.title = nw.title;
+      if (!R.disclaimer || R.disclaimer === SG.scopeDisclaimer(old) || R.disclaimer === S().reportDisclaimer) R.disclaimer = SG.scopeDisclaimer(nw);
+      if (!(R.sections || []).some(x => SG.sectionPhotoIds(x).length)) R.sections = scopeSections(nw.key);
+      R.scope = nw.key; change(); const ti = $("#rTitle"); if (ti) ti.value = R.title; return tabOverview(box); }
+    if (e.target.dataset.o === "client.name") { const c = findClient(e.target.value); if (c) { R.client = { ...c, ...Object.fromEntries(Object.entries(R.client).filter(([, v]) => v)) }; delete R.client.t; change(); tabOverview(box); } } };
   box.onclick = e => {
     const c = e.target.closest("[data-cond]"); if (c) { R.condition = R.condition === c.dataset.cond ? "" : c.dataset.cond; change(); return tabOverview(box); }
     if (e.target.closest("#detAdd")) { R.details.push({ k: "", v: "" }); change(); tabOverview(box); $$("#dets [data-dk=k]").at(-1).focus(); }
@@ -401,7 +423,7 @@ function tabShare(box) {
     <div class="state3">
      <button data-mode="off" class="${mode === "off" ? "on" : ""}"><b>Off</b><span>The link shows nothing.</span></button>
      <button data-mode="progress" class="${mode === "progress" ? "on" : ""}"><b>Progress only</b><span>A tracker with the current step and your message.</span></button>
-     <button data-mode="full" class="${mode === "full" ? "on" : ""}"><b>Full report</b><span>Findings, photo gallery, PDF and downloads.</span></button></div>
+     <button data-mode="full" class="${mode === "full" ? "on" : ""}">${SG.scopeOf(R.scope)?.report === false ? "<b>Deliver photos</b><span>Every photo to view and download, full resolution.</span>" : "<b>Full report</b><span>Findings, every photo, PDF and downloads.</span>"}</button></div>
     ${R.shared ? `<div class="sharebox"><input readonly value="${esc(link)}" aria-label="Client link" onclick="this.select()"><button class="btn sm pri" id="cp">Copy link</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open</a></div>
      <div class="row">${R.client?.email ? `<a class="btn" href="${mailto(R.client.email, mode === "full" ? `Your SkyGuard report is ready — ${(R.site || R.title || "").split("\n")[0]}` : `Track your SkyGuard report — ${(R.site || R.title || "").split("\n")[0]}`, body)}">${ico("mail")} Email ${esc(firstName(R.client.name))}</a>` : `<span class="mini">Add the client’s email on the Overview tab to email the link.</span>`}
       ${R.client?.phone ? `<a class="btn" href="${smsto(R.client.phone, body.replace(/\n\n[\s\S]*$/, "") + "\n\n" + link)}">${ico("msg")} Text</a>` : ""}<button class="btn" id="cpMsg">Copy message</button></div>
@@ -453,7 +475,7 @@ function pdfModal() {
 
 /* ---------- more ---------- */
 async function duplicateRep() {
-  const R = ctx.R, n = { ...clone(R), id: uid(), jobId: "", token: token(), number: nextNum("RPT", state.reports), title: R.title + " (copy)", stage: 0, stageLog: { 0: today() }, shared: false, published: false, findings: (R.findings || []).map(f => ({ ...f, id: uid(), photoIds: [] })), sections: (R.sections || []).map(x => { const c = clone(x); c.id = uid(); if (c.items) c.items.forEach(i => i.photoId = ""); if (c.markers) c.markers.forEach(m => m.photoId = ""); c.mainId = ""; if (c.pairs) c.pairs.forEach(p => { p.a = ""; p.b = ""; }); return c; }), files: [], coverPhotoId: "", photoCount: 0, coverThumb: "", publishedAt: 0, deliveredDate: "", createdAt: Date.now(), updatedAt: Date.now() };
+  const R = ctx.R, n = { ...clone(R), id: uid(), jobId: "", token: token(), number: `RPT-${new Date().getFullYear()}-${nextJobNo()}`, title: R.title + " (copy)", stage: 0, stageLog: { 0: today() }, shared: false, published: false, findings: (R.findings || []).map(f => ({ ...f, id: uid(), photoIds: [] })), sections: (R.sections || []).map(x => { const c = clone(x); c.id = uid(); if (c.items) c.items.forEach(i => i.photoId = ""); if (c.markers) c.markers.forEach(m => m.photoId = ""); c.mainId = ""; if (c.pairs) c.pairs.forEach(p => { p.a = ""; p.b = ""; }); return c; }), files: [], coverPhotoId: "", photoCount: 0, coverThumb: "", publishedAt: 0, deliveredDate: "", createdAt: Date.now(), updatedAt: Date.now() };
   await fb.put("reports/" + n.id, n); state.reports.push(n); location.hash = repRoute(n); toast("Copied — photos aren’t copied");
 }
 async function deleteRep() {
@@ -526,7 +548,7 @@ function tabPages(box) {
 }
 function drawSecEditor() {
   const ed = $("#secEd"); if (!ed) return; const R = ctx.R, s = R.sections.find(x => x.id === ctx.secSel);
-  if (!s) { ed.innerHTML = `<div class="empty"><b>No pages yet</b>Tap “Add page” to start.</div>`; ed.oninput = ed.onclick = null; return; }
+  if (!s) { ed.innerHTML = SG.scopeOf(R.scope)?.report === false ? `<div class="empty"><b>Photo delivery — no report pages needed</b>${esc(SG.scopeOf(R.scope).title)} delivers organized photos. Sort them into categories on the Photos tab; clients see every photo and can download them all. Add pages here only if you want a PDF layout too.</div>` : `<div class="empty"><b>No pages yet</b>Tap “Add page” to start.</div>`; ed.oninput = ed.onclick = null; return; }
   const head = `<div class="row" style="margin-bottom:14px"><label class="f" style="flex:1">Page title<input data-s="title" value="${esc(s.title || "")}"></label><button class="btn sm danger" id="secDel" style="align-self:flex-end">Delete page</button></div>`;
   const redraw = () => tabPages($("#tab"));
   const save = () => { change(); };

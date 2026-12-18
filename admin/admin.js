@@ -1,5 +1,5 @@
 // SkyGuard admin — boot, sign-in, navigation, overview and settings.
-import { fb, SG, state, S, $, $$, repRoute, docRoute, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex } from "./core.js";
+import { fb, SG, state, S, $, $$, repRoute, docRoute, syncOrders, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex } from "./core.js";
 import { renderJobs, renderJob, newJob, jobState, autoTitle, drawJobHead } from "./jobs.js";
 import { renderReports, renderReport, newReportFor } from "./reports.js";
 import { renderBilling, renderDoc, startDoc, normalizeDoc } from "./billing.js";
@@ -74,6 +74,7 @@ function onRoute() {
 }
 export function render() {
   const [sec, id, sub] = route.parts;
+  const v = view(); v.onclick = v.oninput = v.onchange = null; // drop the last page's handlers
   if (sec === "jobs") return id ? renderJob(view(), id, sub || "overview", route.parts[3]) : renderJobs(view());
   if (sec === "reports") return id ? renderReport(view(), id, sub) : renderReports(view());
   if (sec === "billing") return id ? renderDoc(view(), id) : renderBilling(view());
@@ -81,7 +82,7 @@ export function render() {
   renderOverview(view());
 }
 const liveViews = () => { const [sec, id] = route.parts; return !id && sec !== "settings"; };
-function refresh() { counts(); if (liveViews() && !document.querySelector(".drawer,.ov")) render(); else if (route.sec === "jobs") drawJobHead(); }
+function refresh() { counts(); syncOrders(); if (liveViews() && !document.querySelector(".drawer,.ov")) render(); else if (route.sec === "jobs") drawJobHead(); }
 
 /* ---------- overview ---------- */
 function renderOverview(el) {
@@ -128,17 +129,18 @@ function renderSettings(el) {
   <div style="display:flex;flex-direction:column;gap:16px;max-width:900px">
   <section class="card"><div class="card-h"><h2>Business</h2></div><div class="card-b grid2">
    ${f("biz.name", "Business name")}${f("ownerName", "Your name <small>(signs emails)</small>")}${f("biz.phone", "Phone")}${f("biz.email", "Billing email")}${f("biz.web", "Website")}
-   ${f("payLink", "Online payment link <small>(prints as {link})</small>", { ph: "https://…" })}${f("biz.address", "Mailing address <small>(prints on estimates & invoices)</small>", { ta: 1, rows: 2, full: 1 })}
+   ${f("biz.address", "Mailing address <small>(prints on estimates & invoices)</small>", { ta: 1, rows: 2, full: 1 })}
   </div></section>
   <section class="card"><div class="card-h"><h2>Logo on estimates & invoices</h2></div><div class="card-b">
    <div class="row"><img id="logoImg" alt="Logo preview" style="max-height:64px;max-width:160px;border:1px solid var(--line);border-radius:8px;padding:4px;background:#fff"><label class="btn">Upload logo<input type="file" accept="image/*" id="logoIn" hidden></label><button class="btn" id="logoReset">Use SkyGuard shield</button><button class="btn danger" id="logoDel">No logo</button></div>
    <div class="grid2" style="margin-top:12px">${f("logoLine1", "Caption line 1")}${f("logoLine2", "Caption line 2")}</div></div></section>
   <section class="card"><div class="card-h"><h2>Billing defaults</h2></div><div class="card-b">
-   <div class="grid3">${f("estPrefix", "Estimate prefix")}${f("invPrefix", "Invoice prefix")}${f("taxRate", "Sales tax %", { type: "number" })}${f("estDays", "Estimates valid (days)", { type: "number" })}${f("invDays", "Invoice due (days, 0 = on receipt)", { type: "number" })}${f("depositPct", "Deposit % on estimates", { type: "number" })}${f("advPct", "Default advance %", { type: "number" })}</div>
+   <p class="mini" style="margin:0 0 12px">Numbers are shared per job: <b>EST-${new Date().getFullYear()}-${+d.numStart || 501}</b>, <b>AINV-${new Date().getFullYear()}-${+d.numStart || 501}</b> and <b>INV-${new Date().getFullYear()}-${+d.numStart || 501}</b> all belong to the same job. The year updates on its own, and numbering restarts at the start number each January.</p>
+   <div class="grid3">${f("numStart", "Start number each year", { type: "number" })}${f("taxRate", "Sales tax %", { type: "number" })}${f("estDays", "Estimates valid (days)", { type: "number" })}${f("invDays", "Invoice due (days, 0 = on receipt)", { type: "number" })}${f("depositPct", "Deposit % on estimates", { type: "number" })}${f("advPct", "Default advance %", { type: "number" })}</div>
    <details class="more"><summary>Default wording</summary><div class="grid2">
     ${f("estReqs", "Qualifications & insurance (estimates, one per line)", { ta: 1, full: 1 })}${f("payTerms", "Payment terms (estimates)", { ta: 1, rows: 2, full: 1 })}
     ${f("estTerms", "Estimate closing text", { ta: 1, rows: 4, full: 1 })}${f("invTerms", "Invoice closing text", { ta: 1, rows: 4, full: 1 })}${f("advTerms", "Advance invoice closing text", { ta: 1, rows: 4, full: 1 })}
-   </div><p class="mini"><code>{email}</code> prints your billing email; <code>{link}</code> prints your payment link.</p></details></div></section>
+   </div><p class="mini"><code>{email}</code> prints your billing email; <code>{link}</code> prints that invoice’s own payment link.</p></details></div></section>
   <section class="card"><div class="card-h"><h2>Services & rates</h2><button class="btn sm" id="svcAdd">${ico("plus")} Add service</button></div><div class="card-b"><p class="mini" style="margin:0 0 10px">Name · detail line (optional) · unit · rate. These appear in the “Add service” list on estimates, invoices and inspections.</p><div id="svcList"></div></div></section>
   <section class="card"><div class="card-h"><h2>Report defaults</h2></div><div class="card-b grid2">
    ${f("pilot", "Remote pilot")}${f("aircraft", "Aircraft", { ph: "e.g. DJI Mavic 3 Enterprise" })}${f("reportDisclaimer", "Scope & limitations text", { ta: 1, rows: 5, full: 1 })}</div></section>
@@ -152,7 +154,7 @@ function renderSettings(el) {
   svcRender(); logoRender();
   const mark = () => { dirty = true; $("#setSave").disabled = false; $("#setState").textContent = "Unsaved changes"; };
   window._leave = () => { if (dirty && confirm("Save your settings changes?")) save(); };
-  const NUM = ["taxRate", "estDays", "invDays", "depositPct", "advPct"];
+  const NUM = ["taxRate", "estDays", "invDays", "depositPct", "advPct", "numStart"];
   el.oninput = e => {
     const t = e.target;
     if (t.dataset.s) { setP(d, t.dataset.s, NUM.includes(t.dataset.s) ? +t.value || 0 : t.value); mark(); }
@@ -165,7 +167,6 @@ function renderSettings(el) {
   $("#logoDel").onclick = () => { d.noLogo = true; logoRender(); mark(); };
   const save = async () => {
     d.services = d.services.filter(s => String(s.name).trim());
-    let pl = String(d.payLink || "").trim(); if (pl && !/^https:\/\//i.test(pl)) pl = "https://" + pl.replace(/^http:\/\//i, ""); d.payLink = pl;
     $("#setState").textContent = "Saving…";
     try { await fb.put("biz/settings", d); await SG.setSettings(d); state.settings = d; dirty = false; $("#setSave").disabled = true; $("#setState").textContent = "Saved"; toast("Settings saved"); }
     catch (e) { $("#setState").textContent = "Couldn’t save — check your connection"; }

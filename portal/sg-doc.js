@@ -20,7 +20,7 @@ const clone=o=>JSON.parse(JSON.stringify(o??null));
 const DEFAULTS={v:3,
  biz:{name:'SkyGuard Services LLC',web:'SkyGuard-Services.com',address:'105 W Church St\nValley, NE 68064',phone:'(531) 233-9962',email:'billing@skyguard-services.com'},
  logo:'default',noLogo:false,logoLine1:'SkyGUARD',logoLine2:'Services',payLink:'',
- taxRate:0,estDays:30,invDays:0,depositPct:0,estPrefix:'EST',invPrefix:'SG',advPct:50,
+ taxRate:0,estDays:30,invDays:0,depositPct:0,numStart:501,advPct:50,
  advTerms:'This advance invoice is due before work is scheduled. The amount paid will be credited on your final invoice. You can pay by mail at the above address, or online at {link}.\n\nIf you have any questions, please email us at {email}.\n\nThank you for your business.',
  payTerms:'Payment is due upon receipt of the invoice after the job is completed.',
  estReqs:'Part 107 Remote Pilot Certificate\nAirspace Authorization\nLiability Insurance',
@@ -29,6 +29,10 @@ const DEFAULTS={v:3,
  reportDisclaimer:'This report documents the visible condition of the roof and exterior surfaces as captured by aerial imagery on the inspection date. It is not a guarantee of roof performance, a code compliance review, or an engineering assessment. Conditions not visible from the air, concealed damage, and interior conditions are outside its scope. Findings are offered to support repair, insurance, and purchase decisions made with a qualified contractor or adjuster.',
  pilot:'Kaden Wegner — FAA Part 107 Remote Pilot',aircraft:'',
  services:[
+  {name:'Comprehensive Roof Damage Analysis Report',detail:'',unit:'EA',rate:0},
+  {name:'Basic Roof Damage Analysis Report',detail:'',unit:'EA',rate:0},
+  {name:'Complete Roof Photographic Documentation',detail:'',unit:'EA',rate:0},
+  {name:'Targeted Roof Damage Photographic Documentation',detail:'',unit:'EA',rate:0},
   {name:'Drone Video Recording',detail:'',unit:'hrs',rate:115},
   {name:'First Time Customer Promotional offer',detail:'',unit:'EA',rate:-100},
   {name:'Residential roof inspection',detail:'',unit:'EA',rate:175},
@@ -42,12 +46,38 @@ const RENAME=[['full roof photos and report','Comprehensive Roof Inspection & De
 function fixTxt(s){const k=String(s??'').trim().toLowerCase().replace(/\s+/g,' ').replace(/\.$/,'');const m=RENAME.find(r=>r[0]===k);return m?m[1]:s}
 function fixDoc(d){let ch=false;for(const it of d.items||[])for(const f of ['desc','detail']){const n=fixTxt(it[f]);if(n!==it[f]){it[f]=n;ch=true}}return ch}
 let LOGO_DATA='';
+/* each invoice carries its own payment link; documents made before that fall back to the old shared link */
+const payLinkOf=d=>{const v=d&&d.payLink!=null?d.payLink:(S.payLink||'');return /^https?:\/\//i.test(v||'')?v:(v?'https://'+v:'')};
+/* the four service scopes reports are built on */
+const GENERAL_LIMITS='All SkyGuard Services LLC aerial inspections and photography services are limited to conditions visible from the drone\'s available viewing angles at the time of service. Services are subject to weather, flight safety, airspace restrictions, physical obstructions, and reasonable operational accessibility.\n\nAerial documentation is non-invasive and does not include physical roof testing, material removal, moisture testing, structural engineering assessments, or verification of concealed damage. Reported damage and observations reflect visible conditions only. Findings do not guarantee identification of every defect or establish the cause, age, or insurance eligibility of documented damage.\n\nAny additional inspection services, specialized imaging, or deliverables must be separately agreed upon in writing.';
+const SCOPES=[
+ {key:'comprehensive',title:'Comprehensive Roof Damage Analysis Report',short:'Most detailed inspection and reporting option',report:true,
+  summary:'A thorough aerial visual inspection of the entire roofing system, with detailed photographic documentation of all safely accessible and visible roof surfaces, components, and areas of concern.',
+  deliverables:['Comprehensive PDF roof inspection report','Organized, labeled photographic documentation covering all accessible roof sections','Detailed descriptions of visible damage and deficiencies','Summary of findings and recommended next steps'],limit:''},
+ {key:'basic',title:'Basic Roof Damage Analysis Report',short:'Targeted damage assessment with simplified reporting',report:true,
+  summary:'A focused aerial visual inspection intended to identify and document significant or readily observable roofing damage without providing exhaustive photographic documentation of every roof surface.',
+  deliverables:['Condensed PDF roof damage report','Selected photographs of damaged roof components and significant damaged roof sections','General summary of observed damage and notable concerns'],
+  limit:'This option does not include detailed photographic documentation of every roof slope, material, or individual deficiency. Minor damage and less obvious conditions may not be documented.'},
+ {key:'photos',title:'Complete Roof Photographic Documentation',short:'Full roof coverage without damage analysis',report:false,
+  summary:'A comprehensive aerial photographic survey intended to provide clear, high-resolution imagery of all safely accessible and visible roof surfaces without a formal condition assessment or written damage analysis.',
+  deliverables:['High-resolution digital photographs of the entire accessible roof','Organized digital photo collection for customer review, project planning, or future reference'],
+  limit:'No formal damage identification, written analysis, annotations, repair recommendations, or inspection report is included. Photos are provided for independent customer evaluation.'},
+ {key:'targeted',title:'Targeted Roof Damage Photographic Documentation',short:'Selected damage-area photography only',report:false,
+  summary:'A limited aerial photography service intended to document specific damaged roof areas or components identified by the customer or readily visible during the targeted flight.',
+  deliverables:['High-resolution digital photographs of the selected damage areas','Supporting overview photographs showing the general location of documented damage','Digital photo collection for independent customer review'],
+  limit:'This service does not include a comprehensive roof inspection, documentation of unaffected roof sections, formal damage analysis, written findings, or repair recommendations. Areas not specifically selected or readily observed during the targeted photography may remain undocumented.'}];
+const scopeOf=k=>SCOPES.find(x=>x.key===k);
+const scopeForService=name=>{const n=String(name||'').toLowerCase();return SCOPES.find(x=>x.title.toLowerCase()===n)||(/comprehensive/.test(n)?SCOPES[0]:/basic/.test(n)?SCOPES[1]:/targeted/.test(n)?SCOPES[3]:/photograph/.test(n)&&/complete|full/.test(n)?SCOPES[2]:null)};
+const scopeDisclaimer=sc=>[sc&&sc.limit,GENERAL_LIMITS].filter(Boolean).join('\n\n');
+const scopeOf2=n=>SCOPES.some(x=>x.title===n);
 function mergeSettings(v){
  v=v||{};const out={...clone(DEFAULTS),...v,biz:{...DEFAULTS.biz,...(v.biz||{})}};
  out.services=(out.services||[]).map(s=>({...s,name:fixTxt(s.name),detail:fixTxt(s.detail)}));
  if(!out.logo&&!out.noLogo)out.logo='default';
  // the offline file stored its built-in shield as a data URI; keep that as "default" so docs stay small
  if(typeof out.logo==='string'&&out.logo.startsWith('data:')&&out.logo.length>60000&&out.logo.length<80000)out.logo='default';
+ if(!v.scopesAdded){for(const sc of SCOPES)if(!out.services.some(x=>x.name===sc.title))out.services.unshift({name:sc.title,detail:'',unit:'EA',rate:0});out.services.sort((a,b)=>(scopeOf2(b.name)?1:0)-(scopeOf2(a.name)?1:0));out.scopesAdded=true}
+ if(!out.reportDisclaimer||out.reportDisclaimer.startsWith('This report documents the visible condition'))out.reportDisclaimer=GENERAL_LIMITS;
  out.v=3;return out;
 }
 let S=mergeSettings({}),logoRatio=1495/1597;
@@ -168,7 +198,7 @@ function layoutK(d,k,noBreak){
    if(!para.trim())continue;
    const words=para.split(/\s+/).filter(Boolean).map(w=>w.split(/(\{email\}|\{link\})/).filter(Boolean).map(g=>
     g==='{email}'?{s:b.email||'',u:!!b.email,link:b.email?'mailto:'+b.email:''}
-    :g==='{link}'?(S.payLink?{s:'link',u:1,link:S.payLink,c:'#3d8fcb'}:{s:b.web||'',u:0}):{s:g}));
+    :g==='{link}'?(payLinkOf(d)?{s:'link',u:1,link:payLinkOf(d),c:'#3d8fcb'}:{s:b.web||'',u:0}):{s:g}));
    let cx=XB;need(size);
    for(const w of words){
     const ww=w.reduce((a,g)=>a+tw(g.s,f,size,cs)+cs,0)-cs;
@@ -199,7 +229,7 @@ async function buildPDF(d){
 const docTitle=d=>d.type==='estimate'?'Estimate':d.kind==='advance'?'Advance Invoice':'Invoice';
 const docFileName=d=>`${d.number}${d.client?.name?' - '+d.client.name:''}`.replace(/[\\/:*?"<>|]/g,'').slice(0,120)+'.pdf';
 function renderPages(d){return layout(d).map(toSVG).join('')}
-function plainTerms(t){return String(t||'').replace(/\{email\}/g,S.biz.email||'').replace(/\{link\}/g,S.payLink||S.biz.web||'')}
+function plainTerms(t,d){return String(t||'').replace(/\{email\}/g,S.biz.email||'').replace(/\{link\}/g,(d&&payLinkOf(d))||S.biz.web||'')}
 function saveBlob(name,blob){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),8000)}
 
 /* ================= REPORT PAGES + PDF ================= */
@@ -414,6 +444,6 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
 }
 
 window.SG={esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
- layout,toSVG,renderPages,buildPDF,buildReportPDF,docTitle,docFileName,plainTerms,saveBlob,ready,measureLogo,STAGES,SEV,COND,imgData,SECTION_TYPES,newSection,defaultSections,sectionPhotoIds,sectionPages,MARKER_LABELS,
+ layout,toSVG,renderPages,buildPDF,buildReportPDF,docTitle,docFileName,plainTerms,saveBlob,ready,measureLogo,STAGES,SEV,COND,imgData,SCOPES,scopeOf,scopeForService,scopeDisclaimer,GENERAL_LIMITS,payLinkOf,SECTION_TYPES,newSection,defaultSections,sectionPhotoIds,sectionPages,MARKER_LABELS,
  get S(){return S},setSettings(v){S=mergeSettings(v);return measureLogo()},logoSrc};
 })();
