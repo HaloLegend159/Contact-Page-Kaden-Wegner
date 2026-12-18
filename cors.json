@@ -1,8 +1,0 @@
-[
-  {
-    "origin": ["https://skyguard-services.com", "https://www.skyguard-services.com", "https://halolegend159.github.io"],
-    "method": ["GET", "HEAD"],
-    "responseHeader": ["Content-Type", "Content-Length", "Content-Disposition"],
-    "maxAgeSeconds": 3600
-  }
-]
