@@ -1,3 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /admin/
+Disallow: /report/
 Sitemap: https://skyguard-services.com/sitemap.xml

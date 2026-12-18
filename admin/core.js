@@ -1,0 +1,174 @@
+// SkyGuard admin — shared state, UI helpers and publishing.
+import * as fb from "../portal/fb.js";
+export { fb };
+export const SG = window.SG;
+export const { esc, money, r2, today, addDays, fmtD, fmtLong, mdy, uid, token, clone, calc, statusOf, LBL } = SG;
+
+export const $ = (s, el = document) => el.querySelector(s);
+export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+export const state = { user: null, jobs: [], docs: [], reports: [], settings: null, ready: { jobs: false, docs: false, reports: false } };
+export const S = () => SG.S;
+
+/* ---------- icons ---------- */
+const P = {
+  home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  rep: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  bill: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="M15 18l-6-6 6-6"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  up: '<path d="M12 19V6M6 12l6-6 6 6"/>', more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+  map: '<path d="M12 21s-7-6.2-7-11a7 7 0 1 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  msg: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>', check: '<path d="M5 12.5 10 17l9-10"/>',
+  img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/>',
+};
+export const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ""}</svg>`;
+
+/* ---------- toast / modal / drawer ---------- */
+export function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2800); }
+export function modal({ title, body, foot = "", wide = false, onMount }) {
+  const ov = document.createElement("div"); ov.className = "ov";
+  ov.innerHTML = `<div class="modal${wide ? " wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-h"><h2>${esc(title)}</h2><button class="icon-btn" data-close aria-label="Close">${ico("x")}</button></div><div class="modal-b">${body}</div>${foot ? `<div class="modal-f">${foot}</div>` : ""}</div>`;
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); document.removeEventListener("keydown", key); };
+  const key = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", key);
+  ov.addEventListener("click", e => { if (e.target === ov || e.target.closest("[data-close]")) close(); });
+  onMount && onMount(ov, close);
+  setTimeout(() => { const f = ov.querySelector("input:not([type=checkbox]),textarea,select,.btn.pri"); f && f.focus(); }, 30);
+  return { el: ov, close };
+}
+export function confirmBox(title, text, yes = "Confirm", danger = false) {
+  return new Promise(res => {
+    let done = false;
+    const m = modal({ title, body: `<p style="margin:0">${esc(text)}</p>`, foot: `<button class="btn" data-close>Cancel</button><button class="btn ${danger ? "danger" : "pri"}" id="cfYes">${esc(yes)}</button>`,
+      onMount: (ov, close) => { ov.querySelector("#cfYes").onclick = () => { done = true; close(); res(true); }; } });
+    const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); if (!done) res(false); } });
+    obs.observe(document.body, { childList: true });
+  });
+}
+export function drawer(title, body, foot) {
+  const bg = document.createElement("div"); bg.className = "drawer-ov";
+  const d = document.createElement("aside"); d.className = "drawer"; d.setAttribute("role", "dialog");
+  d.innerHTML = `<div class="drawer-h"><h2>${esc(title)}</h2><button class="icon-btn" data-close aria-label="Close">${ico("x")}</button></div><div class="drawer-b">${body}</div>${foot ? `<div class="drawer-f">${foot}</div>` : ""}`;
+  document.body.append(bg, d);
+  window._drawer?.close();
+  const api = { el: d, onClose: null, close() { if (window._drawer === api) window._drawer = null; api.onClose && api.onClose(); bg.remove(); d.remove(); document.removeEventListener("keydown", key); } };
+  window._drawer = api;
+  const key = e => { if (e.key === "Escape" && !document.querySelector(".ov")) api.close(); };
+  document.addEventListener("keydown", key);
+  bg.onclick = () => api.close(); d.querySelector("[data-close]").onclick = () => api.close();
+  return api;
+}
+export function menu(btn, items) { // items: [{label, fn, danger}] or "hr"
+  document.querySelectorAll(".menu-pop").forEach(m => m.remove());
+  const pop = document.createElement("div"); pop.className = "menu-pop";
+  pop.innerHTML = items.map((it, i) => it === "hr" ? "<hr>" : `<button data-i="${i}" class="${it.danger ? "danger" : ""}">${esc(it.label)}</button>`).join("");
+  btn.parentElement.classList.add("menu"); btn.parentElement.appendChild(pop);
+  const off = e => { if (!pop.contains(e.target) && e.target !== btn) { pop.remove(); document.removeEventListener("click", off, true); } };
+  setTimeout(() => document.addEventListener("click", off, true));
+  pop.onclick = e => { const b = e.target.closest("[data-i]"); if (!b) return; pop.remove(); document.removeEventListener("click", off, true); items[+b.dataset.i].fn(); };
+}
+
+/* ---------- small helpers ---------- */
+export const getP = (o, p) => p.split(".").reduce((a, k) => a?.[k], o);
+export const setP = (o, p, v) => { const ks = p.split("."); let t = o; ks.slice(0, -1).forEach(k => { t[k] = t[k] || {}; t = t[k]; }); t[ks.at(-1)] = v; };
+export const firstName = n => String(n || "").trim().split(/\s+/)[0] || "there";
+export const fmtTime = t => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
+export const dayName = s => new Date(s + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+export const fmtSize = b => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB";
+export const ago = t => { if (!t) return ""; const s = (Date.now() - t) / 1000; if (s < 60) return "just now"; if (s < 3600) return Math.round(s / 60) + " min ago"; if (s < 86400) return Math.round(s / 3600) + " hr ago"; return fmtD(new Date(t).toISOString().slice(0, 10)); };
+export const mapsUrl = a => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(String(a || "").replace(/\n/g, ", "));
+export function debounce(fn, ms) { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = (...a) => { clearTimeout(t); return fn(...a); }; d.cancel = () => clearTimeout(t); return d; }
+export const blankClient = () => ({ name: "", company: "", email: "", phone: "", address: "" });
+
+/* known clients, newest info wins */
+export function clientIndex() {
+  const m = new Map();
+  const add = (c, t) => { if (!c?.name?.trim()) return; const k = c.name.trim().toLowerCase(); const cur = m.get(k); if (!cur || t > cur.t) m.set(k, { ...blankClient(), ...cur?.c, ...Object.fromEntries(Object.entries(c).filter(([, v]) => v)), t }); };
+  for (const d of state.docs) add(d.client, d.updatedAt || 0);
+  for (const j of state.jobs) add(j.client, j.updatedAt || 0);
+  for (const r of state.reports) add(r.client, r.updatedAt || 0);
+  return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+export const clientDatalist = () => `<datalist id="clientList">${clientIndex().map(c => `<option value="${esc(c.name)}">${esc(c.company || "")}</option>`).join("")}</datalist>`;
+export const findClient = name => clientIndex().find(c => c.name.toLowerCase() === String(name || "").trim().toLowerCase());
+
+/* ---------- links / messages ---------- */
+export const reportLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?r=${t}`;
+export const docLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?d=${t}`;
+export const mailto = (to, subject, body) => `mailto:${encodeURIComponent(to || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+export const smsto = (to, body) => `sms:${String(to || "").replace(/[^\d+]/g, "")}${/iPhone|iPad|Mac/.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(body)}`;
+export const signature = () => `${S().ownerName || "Kaden Wegner"}\n${S().biz.name}\n${S().biz.phone}${S().biz.web ? "\n" + S().biz.web : ""}`;
+export async function copy(text, msg = "Link copied") { try { await navigator.clipboard.writeText(text); toast(msg); } catch (e) { prompt("Copy this:", text); } }
+
+/* ---------- numbering ---------- */
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function nextNum(p, list, skip) {
+  const y = new Date().getFullYear(), re = new RegExp("^" + reEsc(p) + "-" + y + "-(\\d+)$"); let max = 0;
+  list.forEach(d => { if (d.id === skip) return; const m = re.exec(d.number || ""); if (m) max = Math.max(max, +m[1]); });
+  return `${p}-${y}-${String(max + 1).padStart(3, "0")}`;
+}
+
+/* ---------- publishing (customer pages) ---------- */
+const publicSettings = () => { const s = S(); return { biz: s.biz, logo: s.logo === "default" ? "default" : s.logo, noLogo: s.noLogo, logoLine1: s.logoLine1, logoLine2: s.logoLine2, payLink: s.payLink, ownerName: s.ownerName || "" }; };
+export function publicDoc(d) {
+  const x = clone(d); delete x.internal; delete x._numLocked; delete x.shareToken;
+  x.client = { name: d.client?.name || "", company: d.client?.company || "", address: d.client?.address || "" };
+  x.project = { ref: d.project?.ref || "", title: d.project?.title || "", site: d.project?.site || "" };
+  x.payments = (d.payments || []).map(p => ({ date: p.date, amount: p.amount }));
+  return x;
+}
+export async function publishDoc(d) {
+  if (!d.shareToken) d.shareToken = token();
+  await fb.put("shared_docs/" + d.shareToken, { v: 1, kind: "doc", doc: publicDoc(d), settings: publicSettings(), status: statusOf(d), updatedAt: Date.now() });
+  return d.shareToken;
+}
+export async function unpublishDoc(d) { if (d.shareToken) await fb.remove("shared_docs/" + d.shareToken); delete d.shareToken; }
+
+export function buildPublicReport(rep, photos) {
+  const pub = { v: 1, kind: "report", title: rep.title, number: rep.number, client: { name: rep.client?.name || "", company: rep.client?.company || "" }, site: rep.site,
+    inspectionDate: rep.inspectionDate || "", expectedDate: rep.expectedDate || "", stage: rep.stage || 0, stageNote: rep.stageNote || "", published: !!rep.published,
+    stageLog: rep.stageLog || {}, settings: publicSettings(), updatedAt: Date.now() };
+  if (!rep.published) return pub;
+  const refs = new Set((rep.sections || []).flatMap(SG.sectionPhotoIds));
+  const vis = photos.filter(p => (!p.hidden || refs.has(p.id)) && p.thumbUrl).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const ub = ((vis[0]?.thumbUrl || "").match(/^(https?:\/\/[^?#]*?\/o\/)/) || [])[1] || "";
+  const sh = u => ub && u && u.startsWith(ub) ? u.slice(ub.length) : u || "";
+  const vset = new Set(vis.map(p => p.id));
+  Object.assign(pub, {
+    condition: rep.condition || "", summary: rep.summary || "", recommendations: rep.recommendations || "",
+    details: Object.fromEntries((rep.details || []).filter(d => d.k && d.v).map(d => [d.k, d.v])),
+    findings: (rep.findings || []).map(f => ({ id: f.id, title: f.title, severity: f.severity, location: f.location, detail: f.detail, recommendation: f.recommendation, photoIds: (f.photoIds || []).filter(id => vset.has(id)) })),
+    ub, photos: vis.map(p => ({ id: p.id, c: p.caption || "", g: p.category || "", w: p.w, h: p.h, n: p.name || "", s: p.size || 0, t: sh(p.thumbUrl), m: sh(p.webUrl), o: sh(p.origUrl), ...(p.hidden ? { x: 1 } : {}) })),
+    sections: clone(rep.sections || []), pilot: (rep.details || []).find(d => /pilot/i.test(d.k))?.v || S().pilot || "",
+    files: (rep.files || []).map(f => ({ name: f.name, size: f.size, type: f.type, url: f.url })), links: (rep.links || []).filter(l => l.url),
+    coverPhotoId: vset.has(rep.coverPhotoId) ? rep.coverPhotoId : (vis.find(p => !p.hidden) || vis[0])?.id || "",
+    disclaimer: rep.disclaimer ?? S().reportDisclaimer, deliveredDate: rep.deliveredDate || "",
+    docs: (rep.docIds || []).map(id => state.docs.find(d => d.id === id)).filter(d => d && d.shareToken).map(d => { const c = calc(d); return { token: d.shareToken, type: d.type, kind: d.kind || "", number: d.number, total: c.total, balance: c.balance, status: statusOf(d) }; }),
+  });
+  return pub;
+}
+export async function publishReport(rep, photos) {
+  if (!rep.token) rep.token = token();
+  if (rep.published) for (const id of rep.docIds || []) { const d = state.docs.find(x => x.id === id); if (d) { const had = d.shareToken; await publishDoc(d); if (!had) await fb.put("docs/" + d.id, d); } }
+  const pub = buildPublicReport(rep, photos);
+  const size = new Blob([JSON.stringify(pub)]).size;
+  if (size > 1000000) throw Object.assign(new Error("too big"), { code: "too-big", size });
+  await fb.put("public_reports/" + rep.token, pub);
+  return size;
+}
+export const unpublishReport = rep => rep.token ? fb.remove("public_reports/" + rep.token) : Promise.resolve();
+
+/* ---------- ICS calendar file ---------- */
+export function icsFor(job) {
+  const dt = (job.date || today()).replace(/-/g, ""), [h, m] = (job.time || "09:00").split(":").map(Number);
+  const start = new Date(+dt.slice(0, 4), +dt.slice(4, 6) - 1, +dt.slice(6, 8), h, m), end = new Date(start.getTime() + (+job.duration || 1) * 3600e3);
+  const f = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+  const e = s => String(s || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/[,;]/g, m => "\\" + m);
+  return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SkyGuard//Admin//EN", "BEGIN:VEVENT", `UID:${job.id}@skyguard-services.com`, `DTSTAMP:${f(new Date())}`, `DTSTART:${f(start)}`, `DTEND:${f(end)}`,
+    `SUMMARY:${e(job.title || "Drone inspection")}`, `LOCATION:${e(job.site)}`, `DESCRIPTION:${e([job.client?.name, job.client?.phone, job.service, job.notes].filter(Boolean).join("\n"))}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+}

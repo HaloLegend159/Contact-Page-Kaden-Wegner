@@ -1,0 +1,16 @@
+rules_version = '2';
+// SkyGuard portal — Storage security rules.
+// Only admins can upload, change or list files. Customers open photos and files through the
+// private download links that the admin page publishes on a shared report.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+    match /reports/{rid}/{allPaths=**} {
+      allow read, write: if isAdmin();
+    }
+    match /{allPaths=**} { allow read, write: if false; }
+  }
+}
