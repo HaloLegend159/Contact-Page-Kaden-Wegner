@@ -1,6 +1,6 @@
 // SkyGuard admin — boot, sign-in, navigation, overview and settings.
-import { fb, SG, state, S, $, $$, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex } from "./core.js";
-import { renderSchedule, openJob, newJob } from "./schedule.js";
+import { fb, SG, state, S, $, $$, repRoute, docRoute, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex } from "./core.js";
+import { renderJobs, renderJob, newJob, jobState, autoTitle, drawJobHead } from "./jobs.js";
 import { renderReports, renderReport, newReportFor } from "./reports.js";
 import { renderBilling, renderDoc, startDoc, normalizeDoc } from "./billing.js";
 
@@ -41,7 +41,7 @@ function notAdminView(user) {
 }
 
 /* ---------- shell ---------- */
-const NAV = [["overview", "Overview", "home"], ["schedule", "Schedule", "cal"], ["reports", "Reports", "rep"], ["billing", "Billing", "bill"], ["settings", "Settings", "gear"]];
+const NAV = [["overview", "Overview", "home"], ["jobs", "Jobs", "cal"], ["reports", "Reports", "rep"], ["billing", "Billing", "bill"], ["settings", "Settings", "gear"]];
 function shell() {
   app.innerHTML = `<div class="shell"><nav class="side" aria-label="Admin">
    <div class="brand"><img src="${LOGO}" alt=""><div><b>SkyGUARD</b><small>Admin portal</small></div></div>
@@ -54,7 +54,7 @@ function shell() {
 }
 function counts() {
   const set = (k, n) => { const el = $("#cnt-" + k); if (el) { el.hidden = !n; el.textContent = n; } };
-  set("schedule", state.jobs.filter(j => j.status === "scheduled" && (j.date || "") >= today()).length);
+  set("jobs", state.jobs.filter(j => j.status !== "cancelled" && jobState(j).step < 5).length);
   set("reports", state.reports.filter(r => (r.stage || 0) < 5).length);
   set("billing", state.docs.filter(d => d.type === "invoice" && ["sent", "partial", "overdue"].includes(statusOf(d))).length);
 }
@@ -64,6 +64,7 @@ let route = { parts: [] };
 export const view = () => $("#view");
 function onRoute() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts[0] === "schedule") parts[0] = "jobs";
   route = { parts, sec: parts[0] || "overview" };
   $$(".nav-btn[data-nav]").forEach(b => b.classList.toggle("on", b.dataset.nav === route.sec));
   window._drawer?.close(); document.querySelectorAll(".ov,.lightbox,.menu-pop").forEach(x => x.remove());
@@ -73,14 +74,14 @@ function onRoute() {
 }
 export function render() {
   const [sec, id, sub] = route.parts;
-  if (sec === "schedule") return renderSchedule(view(), id);
+  if (sec === "jobs") return id ? renderJob(view(), id, sub || "overview", route.parts[3]) : renderJobs(view());
   if (sec === "reports") return id ? renderReport(view(), id, sub) : renderReports(view());
   if (sec === "billing") return id ? renderDoc(view(), id) : renderBilling(view());
   if (sec === "settings") return renderSettings(view());
   renderOverview(view());
 }
 const liveViews = () => { const [sec, id] = route.parts; return !id && sec !== "settings"; };
-function refresh() { counts(); if (liveViews() && !document.querySelector(".drawer,.ov")) render(); }
+function refresh() { counts(); if (liveViews() && !document.querySelector(".drawer,.ov")) render(); else if (route.sec === "jobs") drawJobHead(); }
 
 /* ---------- overview ---------- */
 function renderOverview(el) {
@@ -93,7 +94,7 @@ function renderOverview(el) {
   const name = (S().ownerName || "Kaden").split(" ")[0];
   const estOpen = state.docs.filter(d => d.type === "estimate" && statusOf(d) === "sent");
   el.innerHTML = `<div class="topline"><div><h1>${hi}, ${esc(name)}</h1><div class="sub">${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</div></div>
-   <button class="btn" data-a="est">${ico("bill")} New estimate</button><button class="btn" data-a="rep">${ico("rep")} New report</button><button class="btn pri" data-a="job">${ico("plus")} Schedule inspection</button></div>
+   <button class="btn" data-a="est">${ico("bill")} Quick estimate</button><button class="btn pri" data-a="job">${ico("plus")} New job</button></div>
   <div class="kpis">
    <div class="card kpi"><small>This week</small><b>${up.filter(j => j.date <= wk).length}</b><span>inspection${up.filter(j => j.date <= wk).length === 1 ? "" : "s"} scheduled</span></div>
    <div class="card kpi"><small>Reports in progress</small><b>${prog.length}</b><span>${state.reports.filter(r => r.stage >= 5).length} delivered</span></div>
@@ -101,20 +102,19 @@ function renderOverview(el) {
    <div class="card kpi ${od.length ? "bad" : ""}"><small>Overdue</small><b>${od.length ? money(r2(od.reduce((s, d) => s + calc(d).balance, 0))) : "None"}</b><span>${od.length ? od.length + " invoice" + (od.length > 1 ? "s" : "") : "You’re all caught up"}</span></div>
   </div>
   <div class="cols">
-   <section class="card"><div class="card-h"><h2>Upcoming inspections</h2><a class="btn ghost sm" href="#/schedule">Schedule</a></div><div class="list">
-    ${up.slice(0, 6).map(j => `<button class="li" data-job="${esc(j.id)}"><div class="datebox"><i>${new Date(j.date + "T12:00").toLocaleDateString("en-US", { month: "short" })}</i><b>${+j.date.slice(8)}</b></div>
-     <div class="t">${esc(j.title || "Inspection")}<small>${esc([fmtTime(j.time), j.client?.name, (j.site || "").split("\n")[0]].filter(Boolean).join(" · "))}</small></div><div class="r">${j.date === t ? '<span class="pill scheduled">Today</span>' : ""}</div></button>`).join("") || `<div class="empty"><b>Nothing scheduled</b>Book an inspection and it shows up here.</div>`}
+   <section class="card"><div class="card-h"><h2>Upcoming flights</h2><a class="btn ghost sm" href="#/jobs">All jobs</a></div><div class="list">
+    ${up.slice(0, 6).map(j => `<a class="li" href="#/jobs/${esc(j.id)}" style="text-decoration:none;color:inherit"><div class="datebox"><i>${new Date(j.date + "T12:00").toLocaleDateString("en-US", { month: "short" })}</i><b>${+j.date.slice(8)}</b></div>
+     <div class="t">${esc(autoTitle(j))}<small>${esc([fmtTime(j.time), j.client?.name, (j.site || "").split("\n")[0]].filter(Boolean).join(" · "))}</small></div><div class="r">${j.date === t ? '<span class="pill scheduled">Today</span>' : ""}</div></a>`).join("") || `<div class="empty"><b>Nothing scheduled</b>Create a job and give it a date.</div>`}
    </div></section>
    <section class="card"><div class="card-h"><h2>Reports in progress</h2><a class="btn ghost sm" href="#/reports">All reports</a></div><div class="list">
-    ${prog.slice(0, 6).map(r => `<a class="li" href="#/reports/${esc(r.id)}" style="text-decoration:none;color:inherit"><span>${ico("rep")}</span><div class="t">${esc(r.title || "Untitled report")}<small>${esc(SG.STAGES[r.stage || 0].t)}${r.expectedDate ? " · due " + fmtD(r.expectedDate) : ""}</small><div class="bar" style="margin-top:6px"><i style="width:${Math.round(((r.stage || 0) + 1) / 6 * 100)}%"></i></div></div><div class="r">${r.shared ? '<span class="pill live">Client link on</span>' : ""}</div></a>`).join("") || `<div class="empty"><b>No reports in progress</b>Start one from a scheduled inspection.</div>`}
+    ${prog.slice(0, 6).map(r => `<a class="li" href="${repRoute(r)}" style="text-decoration:none;color:inherit"><span>${ico("rep")}</span><div class="t">${esc(r.title || "Untitled report")}<small>${esc(SG.STAGES[r.stage || 0].t)}${r.expectedDate ? " · due " + fmtD(r.expectedDate) : ""}</small><div class="bar" style="margin-top:6px"><i style="width:${Math.round(((r.stage || 0) + 1) / 6 * 100)}%"></i></div></div><div class="r">${r.shared ? '<span class="pill live">Client link on</span>' : ""}</div></a>`).join("") || `<div class="empty"><b>No reports in progress</b>Start one from a scheduled inspection.</div>`}
    </div></section>
    <section class="card"><div class="card-h"><h2>Waiting on payment</h2><a class="btn ghost sm" href="#/billing">Billing</a></div><div class="list">
-    ${unpaid.slice(0, 6).map(d => { const s = statusOf(d); return `<a class="li" href="#/billing/${esc(d.id)}" style="text-decoration:none;color:inherit"><span class="pill ${s}">${LBL[s]}</span><div class="t">${esc(d.client?.name || "No client")}<small>${esc(d.number)}${d.dueDate ? " · due " + fmtD(d.dueDate) : ""}</small></div><div class="r">${money(calc(d).balance)}</div></a>`; }).join("") || `<div class="empty"><b>Nothing owed</b>Unpaid invoices show up here.</div>`}
+    ${unpaid.slice(0, 6).map(d => { const s = statusOf(d); return `<a class="li" href="${docRoute(d)}" style="text-decoration:none;color:inherit"><span class="pill ${s}">${LBL[s]}</span><div class="t">${esc(d.client?.name || "No client")}<small>${esc(d.number)}${d.dueDate ? " · due " + fmtD(d.dueDate) : ""}</small></div><div class="r">${money(calc(d).balance)}</div></a>`; }).join("") || `<div class="empty"><b>Nothing owed</b>Unpaid invoices show up here.</div>`}
    </div></section>
-   ${estOpen.length ? `<section class="card"><div class="card-h"><h2>Estimates awaiting an answer</h2></div><div class="list">${estOpen.slice(0, 6).map(d => `<a class="li" href="#/billing/${esc(d.id)}" style="text-decoration:none;color:inherit"><span class="pill sent">Sent</span><div class="t">${esc(d.client?.name || "No client")}<small>${esc(d.number)} · ${fmtD(d.issueDate)}</small></div><div class="r">${money(calc(d).total)}</div></a>`).join("")}</div></section>` : ""}
+   ${estOpen.length ? `<section class="card"><div class="card-h"><h2>Estimates awaiting an answer</h2></div><div class="list">${estOpen.slice(0, 6).map(d => `<a class="li" href="${docRoute(d)}" style="text-decoration:none;color:inherit"><span class="pill sent">Sent</span><div class="t">${esc(d.client?.name || "No client")}<small>${esc(d.number)} · ${fmtD(d.issueDate)}</small></div><div class="r">${money(calc(d).total)}</div></a>`).join("")}</div></section>` : ""}
   </div>`;
   el.onclick = e => {
-    const j = e.target.closest("[data-job]"); if (j) return openJob(j.dataset.job);
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "job") newJob(); if (a === "est") startDoc("estimate"); if (a === "rep") newReportFor(null);
   };

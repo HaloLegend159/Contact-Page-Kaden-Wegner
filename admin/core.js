@@ -97,6 +97,11 @@ export function clientIndex() {
 export const clientDatalist = () => `<datalist id="clientList">${clientIndex().map(c => `<option value="${esc(c.name)}">${esc(c.company || "")}</option>`).join("")}</datalist>`;
 export const findClient = name => clientIndex().find(c => c.name.toLowerCase() === String(name || "").trim().toLowerCase());
 
+/* ---------- routes: anything tied to a job opens inside that job ---------- */
+const hasJob = id => id && state.jobs.some(j => j.id === id);
+export const repRoute = (r, tab) => hasJob(r?.jobId) ? `#/jobs/${r.jobId}/report${tab ? "/" + tab : ""}` : `#/reports/${r.id}${tab ? "/" + tab : ""}`;
+export const docRoute = d => hasJob(d?.jobId) ? `#/jobs/${d.jobId}/billing/${d.id}` : `#/billing/${d.id}`;
+
 /* ---------- links / messages ---------- */
 export const reportLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?r=${t}`;
 export const docLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?d=${t}`;

@@ -1,5 +1,5 @@
 // SkyGuard admin — estimates & invoices with a guided flow: draft → send → accept → invoice → paid.
-import { fb, SG, state, S, $, $$, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
+import { fb, SG, state, S, $, $$, repRoute, docRoute, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
 
 const NUMF = ["discount", "taxRate", "depositPct"];
 const METHODS = ["Check", "Cash", "Card", "Bank transfer / ACH", "Zelle", "Venmo", "Other"];
@@ -30,7 +30,8 @@ function newDoc(type, job) {
   }
   return d;
 }
-export function startDoc(type, job) { const d = newDoc(type, job); pending[d.id] = d; location.hash = "#/billing/" + d.id; }
+export function startDoc(type, job) { const d = newDoc(type, job); pending[d.id] = d; location.hash = docRoute(d); }
+export const nextHint = d => nextStep(d).hint || "";
 
 /* what's next for a document — drives the flow bar and the list hint */
 function nextStep(d) {
@@ -69,12 +70,12 @@ export function renderBilling(el) {
    <div class="card" style="overflow:hidden">${list.length ? `<table class="table"><thead><tr><th>Number</th><th>Client</th><th class="hide-s">Date</th><th class="hide-s">Next</th><th>Status</th><th class="amt">Amount</th></tr></thead><tbody>
     ${list.map(d => { const s = statusOf(d), c = calc(d); return `<tr class="click" data-open="${esc(d.id)}"><td class="num">${esc(d.number)}<small>${esc(SG.docTitle(d))}</small></td><td>${esc(d.client?.name || "No client")}<small>${esc(d.project?.title || d.client?.company || "")}</small></td><td class="hide-s">${fmtD(d.issueDate)}</td><td class="hide-s next">${esc(nextStep(d).hint || "")}</td><td><span class="pill ${s}">${LBL[s] || s}</span></td><td class="amt">${money(d.type === "invoice" && !["paid", "void"].includes(s) ? c.balance : c.total)}${d.type === "invoice" && ["partial"].includes(s) ? `<small>of ${money(c.total)}</small>` : ""}</td></tr>`; }).join("")}
    </tbody></table>` : `<div class="empty"><b>${state.docs.length ? "Nothing matches" : "No estimates or invoices yet"}</b>${state.docs.length ? "Try another filter or search." : "Create your first one, or import your offline SkyGuard Billing backup in Settings."}</div>`}</div>`;
-  el.onclick = e => { const r = e.target.closest("[data-open]"); if (r) location.hash = "#/billing/" + r.dataset.open; const f = e.target.closest("[data-f]"); if (f) { flt = f.dataset.f; renderBilling(el); } if (e.target.closest("#nE")) startDoc("estimate"); if (e.target.closest("#nI")) startDoc("invoice"); };
+  el.onclick = e => { const r = e.target.closest("[data-open]"); if (r) location.hash = docRoute(state.docs.find(x => x.id === r.dataset.open) || { id: r.dataset.open }); const f = e.target.closest("[data-f]"); if (f) { flt = f.dataset.f; renderBilling(el); } if (e.target.closest("#nE")) startDoc("estimate"); if (e.target.closest("#nI")) startDoc("invoice"); };
   $("#bq").oninput = e => { q = e.target.value.toLowerCase(); const p = e.target.selectionStart; renderBilling(el); const i = $("#bq"); i.focus(); i.setSelectionRange(p, p); };
 }
 
 /* ---------- editor ---------- */
-let cur = null, edView = "edit", dirty = false;
+let cur = null, edView = "edit", dirty = false, curEl = null, curOpts = {};
 const setSave = t => { const s = $("#dState"); if (s) s.textContent = t; };
 const saveNow = async () => {
   saveSoon.cancel(); if (!cur || !hasContent(cur)) return; dirty = false;
@@ -87,7 +88,8 @@ const saveSoon = debounce(() => saveNow().catch(() => {}), 900);
 const shareSoon = debounce(async () => { if (cur?.shareToken) try { await publishDoc(cur); } catch (e) { } }, 1500);
 function changed(redrawFlow) { if (!hasContent(cur)) return renderSheet(); dirty = true; setSave("Unsaved changes…"); saveSoon(); renderSheet(); renderTotals(); if (redrawFlow) renderFlow(); }
 
-export function renderDoc(el, id) {
+export function renderDoc(el, id, opts = {}) {
+  curEl = el; curOpts = opts;
   if (!cur || cur.id !== id) {
     const src = pending[id] || state.docs.find(d => d.id === id);
     if (!src) { el.innerHTML = state.ready.docs ? `<div class="card"><div class="empty"><b>Not found</b><a href="#/billing">Back to billing</a></div></div>` : `<div class="empty">Loading…</div>`; return; }
@@ -97,12 +99,13 @@ export function renderDoc(el, id) {
   const d = cur, est = d.type === "estimate";
   const jobs = state.jobs.slice().sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 40);
   const f = (p, label, o = {}) => { const v = p.split(".").reduce((a, k) => a?.[k], d) ?? ""; return `<label class="f ${o.full ? "full" : ""}" ${o.id ? `id="${o.id}"` : ""}>${label}${o.ta ? `<textarea data-f="${p}" rows="${o.rows || 2}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ""}>${esc(v)}</textarea>` : `<input data-f="${p}" value="${esc(v)}" ${o.type ? `type="${o.type}" step="any"` : ""} ${o.list ? `list="${o.list}" autocomplete="off"` : ""} ${o.ph ? `placeholder="${esc(o.ph)}"` : ""}>`}</label>`; };
-  el.innerHTML = `<div class="topline"><a class="btn ghost" href="#/billing">${ico("back")} Billing</a><h1 style="margin-left:4px">${esc(SG.docTitle(d))} <span id="hNum">${esc(d.number)}</span></h1><span class="sub" id="dState">${isSaved(d) ? "Saved" : "Starts saving once you add a client or line item"}</span>
+  const back = opts.back || { href: "#/billing", label: "Billing" };
+  el.innerHTML = `<div class="topline"><a class="btn ghost" href="${back.href}">${ico("back")} ${esc(back.label)}</a><h1 style="margin-left:4px${opts.embedded ? ";font-size:20px" : ""}">${esc(SG.docTitle(d))} <span id="hNum">${esc(d.number)}</span></h1><span class="sub" id="dState">${isSaved(d) ? "Saved" : "Starts saving once you add a client or line item"}</span>
     <button class="btn" id="dPdf">${ico("dl")} PDF</button><button class="icon-btn" id="dMore" aria-label="More actions">${ico("more")}</button></div>
    <div class="card" id="flow"></div>
    <div class="seg ed-tabs"><button data-v="edit" class="${edView === "edit" ? "on" : ""}">Edit</button><button data-v="preview" class="${edView === "preview" ? "on" : ""}">Preview</button></div>
    <div class="editor" data-view="${edView}"><div class="ed">
-    <section class="card card-b"><div class="row" style="margin-bottom:12px"><h2 style="margin-right:auto">Client</h2>${jobs.length ? `<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:500">Inspection <select class="in" id="jobPick" style="width:auto;min-height:34px;font-size:13px;max-width:240px"><option value="">Not linked</option>${jobs.map(j => `<option value="${esc(j.id)}" ${j.id === d.jobId ? "selected" : ""}>${esc(fmtD(j.date) + " · " + (j.client?.name || j.title))}</option>`).join("")}</select></label>` : ""}</div>
+    <section class="card card-b"><div class="row" style="margin-bottom:12px"><h2 style="margin-right:auto">Client</h2>${jobs.length && !opts.embedded ? `<label class="f" style="flex-direction:row;align-items:center;gap:8px;font-weight:500">Job <select class="in" id="jobPick" style="width:auto;min-height:34px;font-size:13px;max-width:240px"><option value="">Not linked</option>${jobs.map(j => `<option value="${esc(j.id)}" ${j.id === d.jobId ? "selected" : ""}>${esc(fmtD(j.date) + " · " + (j.client?.name || j.title))}</option>`).join("")}</select></label>` : ""}</div>
      <div class="grid2">${f("client.name", "Client or organization", { full: 1, list: "clientList", ph: "Start typing — past clients fill in automatically" })}${f("client.company", "Department or attention", { full: 1 })}${f("client.address", "Address", { ta: 1, full: 1, ph: "1300 Q St\nLincoln, NE 68508" })}${f("client.email", "Email <small>(not printed)</small>", { type: "email" })}${f("client.phone", "Phone <small>(not printed)</small>", { type: "tel" })}</div>${clientDatalist()}</section>
     <section class="card card-b"><h2 style="margin-bottom:12px">What you’re billing</h2>
      <div class="items" id="items"></div>
@@ -139,7 +142,7 @@ function renderFlow() {
   const n = nextStep(d);
   box.innerHTML = `<div class="flow"><div class="steps">${steps.map(([k, t], i) => `${i ? '<span class="sep"></span>' : ""}<span class="st ${i < pos || (done && i === pos) ? "done" : ""} ${i === pos && !done ? "cur" : ""} ${s === "declined" && i === 2 ? "bad" : ""}"><i>${i < pos || (done && i === pos) ? "✓" : s === "declined" && i === 2 ? "✕" : i + 1}</i>${t}</span>`).join("")}</div>
    ${(n.sec || []).map(([t, a]) => `<button class="btn" data-act="${a}">${esc(t)}</button>`).join("")}${n.pri ? `<button class="btn pri lg" data-act="${n.pri[1]}">${esc(n.pri[0])}</button>` : ""}
-   ${(n.links || []).map(k => `<a class="btn" href="#/billing/${esc(k.id)}">Open ${esc(k.number)}</a>`).join("")}
+   ${(n.links || []).map(k => `<a class="btn" href="${docRoute(k)}">Open ${esc(k.number)}</a>`).join("")}
    <div class="next-msg">${esc(n.msg)}${d.shareToken ? ` · <a href="${esc(docLink(d.shareToken))}" target="_blank" rel="noopener">Client link is on</a>` : ""}</div></div>`;
   const st = $("#dState"); const hp = $("#hNum"); if (hp) hp.textContent = d.number;
 }
@@ -178,7 +181,7 @@ function bind(el) {
   el.onchange = e => {
     const t = e.target;
     if (t.dataset.f === "client.name") { const prev = findClient(t.value); if (prev) { let n = 0; ["company", "email", "phone", "address"].forEach(k => { if (!cur.client[k] && prev[k]) { cur.client[k] = prev[k]; const x = el.querySelector(`[data-f="client.${k}"]`); if (x) x.value = prev[k]; n++; } }); if (n) { toast("Filled in saved client details"); changed(); } } }
-    if (t.id === "jobPick") { const j = state.jobs.find(x => x.id === t.value); cur.jobId = t.value; if (j) { if (!cur.client.name) { cur.client = { ...blankClient(), ...clone(j.client) }; } if (!cur.project.title) cur.project.title = j.title; if (!cur.project.site) cur.project.site = (j.site || "").replace(/\n/g, ", "); if (!cur.project.date) cur.project.date = j.date; renderDoc($("#view"), cur.id); } changed(); }
+    if (t.id === "jobPick") { const j = state.jobs.find(x => x.id === t.value); cur.jobId = t.value; if (j) { if (!cur.client.name) { cur.client = { ...blankClient(), ...clone(j.client) }; } if (!cur.project.title) cur.project.title = j.title; if (!cur.project.site) cur.project.site = (j.site || "").replace(/\n/g, ", "); if (!cur.project.date) cur.project.date = j.date; renderDoc(curEl, cur.id, curOpts); } changed(); }
     if (t.id === "kindAdv") { cur.kind = t.checked ? "advance" : ""; if (t.checked && cur.terms === S().invTerms) cur.terms = S().advTerms; if (!t.checked && cur.terms === S().advTerms) cur.terms = S().invTerms; const tt = el.querySelector('[data-f="terms"]'); if (tt) tt.value = cur.terms; changed(true); }
   };
   el.onclick = async e => {
@@ -272,7 +275,7 @@ async function convert() {
     fromEstimate: est.number, estId: est.id, kind: "", advances: advs.map(a => ({ id: a.id, number: a.number, amount: calc(a).total })), createdAt: Date.now(), internal: [est.internal, `From estimate ${est.number}.`].filter(Boolean).join("\n") };
   delete inv._numLocked; delete inv.shareToken; delete inv.sentAt; inv.number = nextNumber("invoice");
   est.status = "invoiced";
-  try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); location.hash = "#/billing/" + inv.id; }
+  try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); location.hash = docRoute(inv); }
   catch (e) { toast("Couldn’t create the invoice — check your connection"); }
 }
 function advanceModal() {
@@ -294,18 +297,18 @@ function advanceModal() {
         Object.assign(inv, { kind: "advance", estId: est.id, fromEstimate: est.number, jobId: est.jobId || "", client: clone(est.client), project: clone(est.project), taxRate: 0, discount: 0, terms: S().advTerms, internal: `Advance on estimate ${est.number}.`,
           items: [{ id: uid(), desc: full ? "Advance payment (full amount)" : `Advance payment (${Number.isInteger(pct) ? pct : pct.toFixed(1)}%)`, detail: `For Estimate ${est.number}, total ${money(total)}. Credited on your final invoice.`, qty: 1, unit: "EA", rate: amt }] });
         if (est.status === "draft" || est.status === "sent") est.status = "accepted";
-        close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); location.hash = "#/billing/" + inv.id; } catch (e) { toast("Couldn’t create it — check your connection"); }
+        close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); location.hash = docRoute(inv); } catch (e) { toast("Couldn’t create it — check your connection"); }
       };
     } });
 }
 async function duplicate() {
   await saveNow().catch(() => {}); const t = today(), d = { ...clone(cur), id: uid(), status: "draft", issueDate: t, dueDate: addDays(t, cur.type === "estimate" ? S().estDays : S().invDays), paid: 0, payments: cur.type === "invoice" ? [] : undefined, advances: cur.type === "invoice" ? [] : undefined, createdAt: Date.now() };
-  delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.number = nextNumber(d.type); pending[d.id] = d; cur = null; location.hash = "#/billing/" + d.id; toast("Duplicated as " + d.number);
+  delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.number = nextNumber(d.type); pending[d.id] = d; cur = null; location.hash = docRoute(d); toast("Duplicated as " + d.number);
 }
 async function del() {
   if (!await confirmBox(`Delete ${cur.number}?`, "This removes it from your documents. If it was shared, the client link stops working. This can’t be undone.", "Delete", true)) return;
   saveSoon.cancel(); const d = cur;
-  try { if (d.shareToken) await unpublishDoc(d); if (isSaved(d)) await fb.remove("docs/" + d.id); delete pending[d.id]; state.docs = state.docs.filter(x => x.id !== d.id); cur = null; window._leave = null; location.hash = "#/billing"; toast(d.number + " deleted"); }
+  try { if (d.shareToken) await unpublishDoc(d); if (isSaved(d)) await fb.remove("docs/" + d.id); delete pending[d.id]; state.docs = state.docs.filter(x => x.id !== d.id); cur = null; window._leave = null; location.hash = curOpts.home || "#/billing"; toast(d.number + " deleted"); }
   catch (e) { toast("Couldn’t delete — check your connection"); }
 }
 async function downloadPdf() {
