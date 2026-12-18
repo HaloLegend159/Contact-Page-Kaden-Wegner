@@ -134,7 +134,9 @@ export function jobNo(job) {
   if (job.billNo?.n) return job.billNo;
   const live = state.jobs.find(j => j.id === job.id);
   if (live?.billNo?.n) { job.billNo = live.billNo; return job.billNo; }
-  job.billNo = { year: y, n: nextJobNo(y) };
+  // a number already used on this job's documents or report wins, so the job never gets two
+  const used = [...state.docs.filter(d => d.jobId === job.id), ...state.reports.filter(r => r.jobId === job.id)].map(x => NUMRE.exec(x.number || "")).find(Boolean);
+  job.billNo = used ? { year: +used[2], n: +used[3] } : { year: y, n: nextJobNo(y) };
   if (live) { live.billNo = job.billNo; fb.merge("jobs/" + job.id, { billNo: job.billNo }).catch(() => {}); }
   return job.billNo;
 }
@@ -144,8 +146,8 @@ export function numberFor(d, others = [], from) {
   const pfx = docPrefix(d); let year, n;
   const m = from && NUMRE.exec(from.number || "");
   const job = d.jobId && state.jobs.find(j => j.id === d.jobId);
-  if (job) ({ year, n } = jobNo(job));
-  else if (m) { year = +m[2]; n = +m[3]; }
+  if (m) { year = +m[2]; n = +m[3]; }            // made from an estimate: always share its number
+  else if (job) ({ year, n } = jobNo(job));
   else { year = new Date().getFullYear(); n = nextJobNo(year); }
   const base = `${pfx}-${year}-${n}`, taken = new Set([...state.docs, ...others].filter(x => x.id !== d.id).map(x => x.number));
   if (!taken.has(base)) return base;

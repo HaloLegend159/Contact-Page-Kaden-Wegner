@@ -269,8 +269,11 @@ function payModal() {
 
 /* estimate → invoice */
 const advancesFor = estId => state.docs.filter(x => x.type === "invoice" && x.kind === "advance" && x.estId === estId && x.status !== "void").sort((a, b) => (a.issueDate || "").localeCompare(b.issueDate || ""));
+let making = false; // stops a double-click from creating two documents
 async function convert() {
+  if (making) return;
   if (!hasContent(cur)) return toast("Add line items first");
+  making = true; setTimeout(() => making = false, 1500);
   const est = cur, t = today(), advs = advancesFor(est.id);
   const inv = { ...clone(est), id: uid(), type: "invoice", status: "draft", issueDate: t, dueDate: addDays(t, S().invDays), paid: 0, payments: [], depositPct: 0, terms: S().invTerms, reqs: "", payTerms: "", notes: "",
     fromEstimate: est.number, estId: est.id, kind: "", advances: advs.map(a => ({ id: a.id, number: a.number, amount: calc(a).total })), createdAt: Date.now(), internal: [est.internal, `From estimate ${est.number}.`].filter(Boolean).join("\n") };
@@ -292,11 +295,13 @@ function advanceModal() {
       $("#aPct", ov).oninput = e => { $("#aAmt", ov).value = r2(total * Math.max(0, +e.target.value || 0) / 100).toFixed(2); };
       $("#aAmt", ov).oninput = e => { $("#aPct", ov).value = total ? r2((+e.target.value || 0) / total * 100) : 0; };
       $$("[data-p]", ov).forEach(b => b.onclick = () => setPct(b.dataset.p === "100" && prev.length ? (total - prevAmt) / total * 100 : b.dataset.p));
-      $("#aGo", ov).onclick = async () => {
+      $("#aGo", ov).onclick = async e => {
+        if (making) return;
         const amt = r2(+$("#aAmt", ov).value || 0), pct = +$("#aPct", ov).value || 0; if (!(amt > 0)) return toast("Enter an amount");
         const est = cur, full = Math.abs(amt - total) < .005, inv = newDoc("invoice");
         Object.assign(inv, { kind: "advance", estId: est.id, fromEstimate: est.number, jobId: est.jobId || "", client: clone(est.client), project: clone(est.project), taxRate: 0, discount: 0, terms: S().advTerms, internal: `Advance on estimate ${est.number}.`, payLink: "",
           items: [{ id: uid(), desc: full ? "Advance payment (full amount)" : `Advance payment (${Number.isInteger(pct) ? pct : pct.toFixed(1)}%)`, detail: `For Estimate ${est.number}, total ${money(total)}. Credited on your final invoice.`, qty: 1, unit: "EA", rate: amt }] });
+        making = true; e.currentTarget.disabled = true; setTimeout(() => making = false, 1500);
         inv.number = numberFor(inv, [], est);
         if (est.status === "draft" || est.status === "sent") est.status = "accepted";
         close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); location.hash = docRoute(inv); } catch (e) { toast("Couldn’t create it — check your connection"); }
