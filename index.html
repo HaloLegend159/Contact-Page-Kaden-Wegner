@@ -1,414 +1,703 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex,nofollow">
-<meta name="referrer" content="no-referrer">
-<title>Your SkyGUARD Report</title>
-<link rel="icon" type="image/png" href="../assets/SkyGUARD2.png">
-<meta name="theme-color" content="#0E2A47">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="../portal/jspdf.min.js"></script>
-<script src="../portal/sg-fonts.js"></script>
-<script src="../portal/sg-doc.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
-<style>
-:root{--accent:#0A5CD8;--accent-soft:#e8f0fd;--navy:#0E2A47;--bg:#eef2f6;--ink:#121b25;--mute:#5d6b79;--line:#dbe2e9;--ok:#1d7f46;--ok-soft:#e5f4eb;--warn:#b86e00;--bad:#b42318;--r:14px;--shadow:0 1px 2px rgba(16,30,45,.06),0 8px 24px rgba(16,30,45,.07)}
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0}
-body{font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
-a{color:var(--accent)}
-button{font:inherit;cursor:pointer;color:inherit}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-[hidden]{display:none!important}
-h1,h2,h3{margin:0;line-height:1.2;letter-spacing:-.015em}
-.wrap{max-width:1080px;margin:0 auto;padding:0 18px}
-.top{background:var(--navy);color:#fff}
-.top .wrap{display:flex;align-items:center;gap:12px;padding-top:12px;padding-bottom:12px}
-.top img{width:38px;height:38px;object-fit:contain}
-.top b{font-size:17px}.top small{display:block;font-size:12px;color:#a9bdd2;line-height:1.2}
-.top .sp{flex:1}
-.top a.ct{color:#fff;text-decoration:none;font-weight:600;font-size:14px;border:1px solid rgba(255,255,255,.3);padding:8px 14px;border-radius:10px}
-.top a.ct:hover{background:rgba(255,255,255,.1)}
-.top a.ct{white-space:nowrap}
-@media (max-width:520px){.top small{display:none}.top a.ct .num{display:none}}
-.hero{position:relative;background:var(--navy) center/cover no-repeat;color:#fff;min-height:360px;display:flex;align-items:flex-end}
-.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(14,42,71,.15) 0%,rgba(14,42,71,.55) 50%,rgba(8,22,38,.94) 100%)}
-.hero .wrap{position:relative;z-index:1;padding-top:60px;padding-bottom:34px;width:100%}
-.eyebrow{font-size:12px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:#9fc2ff}
-.hero h1{font-size:clamp(28px,5vw,44px);margin:8px 0 6px}
-.hero .addr{font-size:17px;color:#dbe6f2}
-.hero .meta{display:flex;flex-wrap:wrap;gap:8px 26px;margin-top:18px;font-size:14px;color:#c4d3e3}
-.hero .meta b{display:block;color:#fff;font-size:15px}
-.plain-hero{background:linear-gradient(160deg,var(--navy),#163d66);color:#fff}
-.plain-hero .wrap{padding-top:38px;padding-bottom:34px}
-main{padding:24px 0 60px}
-.card{background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
-.pad{padding:22px}
-section{margin-bottom:22px}
-.sec-h{display:flex;align-items:flex-end;gap:12px;margin:34px 0 12px}
-.sec-h h2{font-size:22px;margin-right:auto}
-.sec-h small{color:var(--mute)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:11px;border:1px solid var(--line);background:#fff;font-weight:600;text-decoration:none;color:var(--ink);font-size:15px}
-.btn:hover{border-color:#aebccb}
-.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
-.btn.pri:hover{background:#0848ab}
-.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
-.btn svg{width:18px;height:18px}
-.btn:disabled{opacity:.55;cursor:wait}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.mute{color:var(--mute)}
-/* progress */
-.track{display:flex;flex-direction:column;gap:0;margin-top:6px}
-.tstep{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;position:relative;padding-bottom:22px}
-.tstep:last-child{padding-bottom:0}
-.tstep::before{content:"";position:absolute;left:16px;top:30px;bottom:-2px;width:2px;background:var(--line)}
-.tstep:last-child::before{display:none}
-.tstep.done::before{background:var(--accent)}
-.tstep i{width:34px;height:34px;border-radius:17px;border:2px solid var(--line);background:#fff;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:14px;color:var(--mute);z-index:1}
-.tstep.done i{background:var(--accent);border-color:var(--accent);color:#fff}
-.tstep.cur i{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 5px var(--accent-soft)}
-.tstep b{display:block;font-size:16px;padding-top:4px}
-.tstep span{font-size:14px;color:var(--mute)}
-.tstep.cur b{color:var(--accent)}
-.note{background:var(--accent-soft);border-radius:12px;padding:14px 16px;margin-top:18px;font-size:15px}
-.pbar{height:10px;border-radius:6px;background:#e5eaf0;overflow:hidden;margin:16px 0 6px}
-.pbar i{display:block;height:100%;background:var(--accent);border-radius:6px}
-/* summary */
-.sumgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:22px}
-@media (max-width:820px){.sumgrid{grid-template-columns:minmax(0,1fr)}}
-.cond{display:inline-flex;align-items:center;gap:8px;color:#fff;font-weight:700;padding:6px 14px;border-radius:20px;font-size:14px;margin-bottom:12px}
-.summary{white-space:pre-wrap;font-size:16.5px;line-height:1.7}
-.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
-.fact{background:var(--bg);border-radius:12px;padding:12px 14px}.fact b{display:block;font-size:22px}.fact span{font-size:13px;color:var(--mute)}
-.dl{display:flex;flex-direction:column;gap:8px}
-.dl a,.dl button{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;text-decoration:none;color:var(--ink);text-align:left;width:100%}
-.dl a:hover,.dl button:hover{border-color:var(--accent)}
-.dl .ic{width:38px;height:38px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none}
-.dl .ic svg{width:20px;height:20px}
-.dl b{display:block;font-size:15px}.dl small{color:var(--mute);font-size:13px}
-.dl .main-dl{background:var(--accent);border-color:var(--accent);color:#fff}.dl .main-dl .ic{background:rgba(255,255,255,.18);color:#fff}.dl .main-dl small{color:#d6e4ff}
-/* findings */
-.finding{border-left:5px solid var(--sev);padding:18px 20px;margin-bottom:12px}
-.finding .fh{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
-.finding h3{font-size:18px;margin-right:auto}
-.sev{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:var(--sev);padding:3px 10px;border-radius:12px}
-.finding .loc{font-size:14px;color:var(--mute);margin:4px 0 8px}
-.finding p{margin:0 0 8px;white-space:pre-wrap}
-.finding .rec{background:var(--bg);border-radius:10px;padding:10px 14px;font-size:15px}
-.finding .rec b{color:var(--accent)}
-.fthumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:12px}
-.fthumbs button{padding:0;border:0;border-radius:9px;overflow:hidden;background:#e3e9ef;aspect-ratio:4/3;position:relative}
-.fthumbs img{width:100%;height:100%;object-fit:cover;display:block}
-.fthumbs span{position:absolute;left:6px;bottom:6px;font-size:11px;font-weight:700;background:rgba(0,0,0,.6);color:#fff;padding:1px 7px;border-radius:6px}
-.glance{width:100%;border-collapse:collapse;font-size:15px}
-.glance td{padding:10px 8px;border-bottom:1px solid var(--line)}
-.glance tr:last-child td{border-bottom:0}
-.glance a{color:var(--ink);text-decoration:none;font-weight:600}.glance a:hover{color:var(--accent)}
-.dot{display:inline-block;width:9px;height:9px;border-radius:5px;margin-right:6px}
-/* gallery */
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
-.chip{min-height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:14px;color:var(--mute)}
-.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.chip span{opacity:.6;margin-left:4px}
-.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
-.gal button{padding:0;border:0;background:#dfe6ed;border-radius:11px;overflow:hidden;position:relative;aspect-ratio:4/3}
-.gal img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s}
-.gal button:hover img{transform:scale(1.04)}
-.gal .n{position:absolute;left:8px;top:8px;font-size:11px;font-weight:700;background:rgba(0,0,0,.55);color:#fff;padding:1px 7px;border-radius:6px}
-.gal .cp{position:absolute;left:0;right:0;bottom:0;padding:24px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.7));color:#fff;font-size:13px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media (max-width:520px){.gal{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.gal .cp{display:none}}
-.more-btn{display:flex;justify-content:center;margin-top:14px}
-.details{width:100%;border-collapse:collapse}
-.details td{padding:11px 4px;border-bottom:1px solid var(--line);vertical-align:top}
-.details td:first-child{color:var(--mute);font-weight:600;width:38%;padding-right:14px}
-.details tr:last-child td{border-bottom:0}
-.prose{white-space:pre-wrap;margin:0}
-.docs{display:flex;flex-direction:column;gap:8px}
-.docrow{display:flex;align-items:center;gap:12px;padding:14px 16px;flex-wrap:wrap}
-.docrow .g{flex:1}
-.pill{display:inline-flex;font-size:12px;font-weight:700;padding:2px 10px;border-radius:20px;background:#eef1f4;color:var(--mute)}
-.pill.paid,.pill.accepted{background:var(--ok-soft);color:var(--ok)}.pill.overdue{background:#fdecea;color:var(--bad)}.pill.sent,.pill.partial{background:var(--accent-soft);color:var(--accent)}
-.disc{font-size:13px;color:var(--mute);line-height:1.6;white-space:pre-wrap}
-footer{background:#fff;border-top:1px solid var(--line);padding:26px 0 40px;font-size:14px;color:var(--mute)}
-footer .wrap{display:flex;flex-wrap:wrap;gap:10px 30px;align-items:center}
-footer b{color:var(--ink)}
-/* report pages */
-.sec{margin-top:34px}
-.sgrid{display:grid;gap:12px}.sgrid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
-@media (max-width:620px){.sgrid.two{grid-template-columns:minmax(0,1fr)}}
-.sgrid figure{margin:0}.sgrid figcaption{font-size:14px;font-weight:600;margin-bottom:6px}
-.sgrid button{display:block;width:100%;padding:0;border:0;border-radius:11px;overflow:hidden;background:#dfe6ed}
-.sgrid img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
-.sgrid.one img{aspect-ratio:auto;max-height:80vh;object-fit:contain;background:#111}
-.annofig{position:relative;border-radius:12px;overflow:hidden;background:#111;line-height:0}
-.annofig img{width:100%;display:block}
-.annofig .mk{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:2.5px solid #FFED00;box-shadow:0 0 0 1.5px #000;padding:0;background:transparent}
-.annofig .mk i{position:absolute;left:-6px;top:-22px;font:800 15px/1 Inter,sans-serif;font-style:normal;color:#FFED00;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000}
-.annofig .north{position:absolute;right:16px;bottom:16px;width:32px;height:32px;border-radius:50%;background:#FFED00;border:1.5px solid #000;display:grid;place-items:center}
-.annofig .north .ar{position:absolute;inset:0}
-.annofig .north .ar::before{content:"";position:absolute;top:-13px;left:50%;margin-left:-8px;border:8px solid transparent;border-bottom:12px solid #FFED00;border-top:0}
-.annofig .north b{font:800 13px/1 Inter,sans-serif;color:#000;position:relative}
-.details4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:12px}
-@media (max-width:820px){.details4{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.details4 figure{margin:0}.details4 figcaption{font-size:14px;font-weight:600;margin-bottom:6px;display:flex;gap:8px;align-items:center}
-.details4 figcaption span{width:24px;height:24px;border-radius:12px;background:#1b1b1b;color:#FFED00;border:2px solid #FFED00;display:grid;place-items:center;font-size:12px;font-weight:800;flex:none}
-.details4 button{display:block;width:100%;padding:0;border:0;border-radius:10px;overflow:hidden;background:#dfe6ed}
-.details4 img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
-.banner{background:#f6f8fc;border:1px solid #d7e0ec;border-left:4px solid var(--accent);border-radius:10px;padding:14px 16px;margin-bottom:14px;font-size:15px}
-.banner b{display:block;color:var(--accent);font-size:13px;letter-spacing:.04em;margin-bottom:2px}
-.ba{position:relative;border-radius:12px;overflow:hidden;background:#111;line-height:0;margin-bottom:14px;user-select:none;touch-action:pan-y}
-.ba img{width:100%;display:block;aspect-ratio:16/10;object-fit:cover}
-.ba .after{position:absolute;inset:0;clip-path:inset(0 0 0 50%)}
-.ba .after img{height:100%}
-.ba .handle{position:absolute;top:0;bottom:0;left:50%;width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 6px rgba(0,0,0,.5);pointer-events:none}
-.ba .handle::after{content:"⇆";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:19px;background:#fff;color:#111;display:grid;place-items:center;font-size:18px;line-height:38px;text-align:center}
-.ba input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
-.ba .lab{position:absolute;top:10px;font:700 12px/1 Inter,sans-serif;color:#fff;background:rgba(0,0,0,.55);padding:5px 9px;border-radius:6px}
-.ba .lab.l{left:10px}.ba .lab.r{right:10px}
-.opts{display:flex;flex-direction:column;gap:14px}
-.opt{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 12px;align-items:start}
-.opt .n{width:26px;height:26px;border-radius:13px;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center}
-.opt b{font-size:16px}.opt .pr{color:var(--accent);font-weight:700;white-space:nowrap}
-.opt p{grid-column:2/3;margin:0;color:var(--mute);font-size:14px}
-.xtable{width:100%;border-collapse:collapse;margin-top:6px;font-size:15px}.xtable td{padding:9px 0;border-bottom:1px solid var(--line)}.xtable td:last-child{text-align:right;font-weight:700;white-space:nowrap}
-/* lightbox */
-.lb{position:fixed;inset:0;background:rgba(4,10,18,.96);z-index:50;display:flex;flex-direction:column;color:#fff;touch-action:pan-y}
-.lb .bar{display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top))}
-.lb .bar .t{flex:1;font-size:14px;color:#c7d3df}
-.lb .bar a,.lb .bar button{color:#fff;background:rgba(255,255,255,.1);border:0;border-radius:10px;min-height:40px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-weight:600;font-size:14px}
-.lb .stage{flex:1;display:grid;place-items:center;position:relative;min-height:0;padding:0 8px}
-.lb .stage img{max-width:100%;max-height:100%;object-fit:contain;user-select:none}
-.lb .nav{position:absolute;top:50%;transform:translateY(-50%);width:48px;height:72px;border:0;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font-size:28px}
-.lb .prev{left:10px}.lb .next{right:10px}
-@media (max-width:640px){.lb .nav{display:none}}
-.lb .cap{padding:12px 18px 18px;padding-bottom:max(18px,env(safe-area-inset-bottom));text-align:center;font-size:15px;color:#e5ecf3;min-height:52px}
-.lb .cap small{display:block;color:#93a4b5;font-size:12px;margin-top:2px}
-/* busy */
-.busy{position:fixed;inset:0;background:rgba(8,20,32,.55);z-index:60;display:grid;place-items:center;padding:18px}
-.busy .card{max-width:420px;width:100%;padding:22px}
-/* doc view */
-.docview{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;align-items:start}
-@media (max-width:900px){.docview{grid-template-columns:minmax(0,1fr)}.docview aside{order:-1}}
-.sheet .page{display:block;width:100%;height:auto;background:#fff;border-radius:4px;box-shadow:0 1px 2px rgba(0,0,0,.08),0 14px 34px rgba(10,30,50,.16);margin-bottom:18px}
-.sheet .page text{font-kerning:none}
-.amt{font-size:34px;font-weight:800;letter-spacing:-.02em}
-.center{min-height:60vh;display:grid;place-items:center;text-align:center;padding:30px}
-@media print{.top,.no-print,footer{display:none!important}body{background:#fff}.card{box-shadow:none}}
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SkyGUARD — Professional Drone Roof Inspections</title>
+  <meta name="description" content="Professional drone roof inspections, condition reports, and documentation for residential and commercial properties around Gretna, Nebraska." />
+  <meta name="robots" content="index,follow" />
+
+  <!-- Favicon using existing logo -->
+  <link rel="icon" type="image/png" href="assets/SkyGUARD2.png">
+  <link rel="apple-touch-icon" href="assets/SkyGUARD2.png">
+  <meta name="theme-color" content="#0A5CD8">
+  <!-- Open Graph / Link Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://skyguard-services.com/">
+  <meta property="og:site_name" content="SkyGUARD Services">
+  <meta property="og:title" content="SkyGUARD Services — Drone Inspections & Aerial Documentation">
+  <meta property="og:description" content="FAA Part 107 certified drone inspections and aerial documentation for the Omaha metro. Fast turnaround, detailed reports, fully insured.">
+  <meta property="og:image" content="https://skyguard-services.com/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="SkyGUARD Services — Drone Inspections & Aerial Documentation">
+  <meta name="twitter:description" content="FAA Part 107 certified drone inspections and aerial documentation for the Omaha metro.">
+  <meta name="twitter:image" content="https://skyguard-services.com/og-image.png">
+
+
+  <!-- Font -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <!-- Leaflet (map) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    :root{
+      --accent:#0A5CD8;
+      --bg-dark:#0B0B0C;
+      --bg-light:#E9EDF1;
+      --ink-dark:#0D0F12;
+      --ink-light:#F3F4F6;
+      --muted:#6B7280;
+      --border-light:#D3DAE2;
+      --maxw:1200px;
+      --radius:16px;
+      --shadow:0 6px 20px rgba(13,15,18,.08);
+      --shadow-soft:0 2px 10px rgba(13,15,18,.06);
+    }
+
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      background:var(--bg-light);
+      color:var(--ink-dark);
+      line-height:1.6;
+      -webkit-font-smoothing:antialiased;
+      scroll-behavior:smooth;
+    }
+    img{max-width:100%; height:auto; display:block}
+    a{color:inherit; text-decoration:none}
+
+    /* Fast fade-up reveal */
+    .fade-up{
+      opacity:0;
+      transform:translateY(14px);
+      transition:opacity .15s ease-out, transform .15s ease-out;
+    }
+    .fade-up.visible{
+      opacity:1;
+      transform:translateY(0);
+    }
+
+    /* Container */
+    .container{
+      max-width:var(--maxw);
+      margin:0 auto;
+      padding:16px;
+      display:grid;
+      grid-template-columns:1fr;
+      gap:16px;
+    }
+    @media (min-width:900px){
+      .container{
+        padding:24px;
+        gap:24px;
+        grid-template-columns:repeat(12,1fr);
+      }
+    }
+
+    /* Type */
+    h1{font-size:clamp(36px,7vw,64px);line-height:1.1;font-weight:700;margin:0 0 12px}
+    h2{font-size:clamp(24px,5vw,40px);line-height:1.2;font-weight:700;margin:0 0 10px}
+    p{margin:0 0 14px}
+    .muted{color:var(--muted)}
+    .measure{max-width:70ch}
+
+    /* Header / Nav */
+    header{
+      position:sticky; top:0; z-index:100;
+      backdrop-filter:blur(10px);
+      background:rgba(233,237,241,.88);
+      border-bottom:1px solid var(--border-light);
+    }
+    .nav{
+      max-width:var(--maxw); margin:0 auto; padding:12px 16px;
+      display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:8px;
+    }
+    .brand{display:flex; align-items:center; gap:10px}
+    .brand img{width:40px; height:40px; object-fit:contain}
+    .brand .name{font-weight:700; letter-spacing:.2px}
+
+    .menu-toggle{
+      display:inline-flex; align-items:center; justify-content:center;
+      width:40px; height:40px; border-radius:10px; border:1px solid var(--border-light);
+      background:#fff; cursor:pointer;
+    }
+    @media (min-width:900px){ .menu-toggle{display:none} }
+
+    .nav-links{
+      display:none;
+      position:fixed; left:0; right:0; top:64px;
+      background:#fff; border-top:1px solid var(--border-light);
+      box-shadow:var(--shadow-soft);
+      padding:8px 16px;
+    }
+    .nav-links a{display:block; padding:12px 8px; border-radius:8px}
+    .nav-links a:hover{background:#f4f7fb}
+    .nav-links.open{display:block}
+    @media (min-width:900px){
+      .nav{grid-template-columns:1fr auto 1fr}
+      .nav-links{
+        position:static; display:flex; background:transparent; box-shadow:none; padding:0; gap:24px; justify-content:center;
+      }
+      .nav-links a{display:inline-block; padding:0; border-radius:0; position:relative}
+      .nav-links a:hover{background:transparent}
+      .nav-links a::after{
+        content:""; position:absolute; left:50%; transform:translateX(-50%);
+        bottom:-6px; height:2px; width:0; background:var(--accent); transition:width .18s ease;
+      }
+      .nav-links a:hover::after{width:100%}
+    }
+
+    .nav-cta{justify-self:end}
+    .btn{
+      display:inline-flex; align-items:center; justify-content:center;
+      padding:12px 18px; border-radius:12px; font-weight:600; letter-spacing:.2px;
+      border:1px solid var(--border-light);
+      transition:transform .05s ease, box-shadow .2s ease, background .2s ease, border-color .2s ease, color .2s ease;
+      white-space:nowrap
+    }
+    .btn-primary{background:var(--accent); color:#fff; border-color:transparent; box-shadow:var(--shadow)}
+    .btn-primary:hover{transform:translateY(-1px); box-shadow:0 10px 24px rgba(10,92,216,.25)}
+    .btn-ghost{background:transparent; color:var(--accent); border-color:var(--accent)}
+    .btn-ghost:hover{transform:translateY(-1px); background:rgba(10,92,216,.06)}
+    .label-short{display:none}
+    @media (max-width:480px){
+      .label-long{display:none}
+      .label-short{display:inline}
+      .nav-cta .btn{padding:8px 12px; font-size:14px; border-radius:10px}
+    }
+    @media (max-width:360px){
+      .brand .name{display:none}
+      .brand img{width:34px; height:34px}
+      .menu-toggle{width:36px; height:36px}
+      .nav-cta .btn{padding:8px 10px; font-size:13px}
+    }
+
+    /* Sections */
+    .section{padding:48px 0}
+    @media (min-width:900px){ .section{padding:64px 0} }
+    .dark{background:var(--bg-dark); color:var(--ink-light)}
+    .light{background:var(--bg-light); color:var(--ink-dark); border-top:1px solid var(--border-light)}
+
+    /* Layout stacks */
+    .hero__text,.hero__media,.contact-left,.contact-right{grid-column:1 / -1}
+    @media (min-width:900px){
+      .hero__text{grid-column:1 / span 7}
+      .hero__media{grid-column:9 / span 4; justify-self:end}
+      .contact-left{grid-column:1 / span 6}
+      .contact-right{grid-column:7 / span 6}
+    }
+
+    .hero__card{
+      background:#fff; color:var(--ink-dark);
+      border:1px solid var(--border-light);
+      border-radius:var(--radius);
+      box-shadow:var(--shadow);
+      padding:18px;
+      display:flex; align-items:center; gap:14px;
+    }
+    .hero__card img{width:80px; height:80px; border-radius:12px; object-fit:cover}
+    @media (min-width:900px){ .hero__card{padding:24px}.hero__card img{width:96px;height:96px} }
+
+    .cred{
+      grid-column:1 / -1;
+      display:flex; gap:12px; flex-wrap:wrap; align-items:center; opacity:.92
+    }
+    .cred .badge{
+      display:flex; align-items:center; gap:8px;
+      color:inherit; padding:6px 10px;
+      border:1px solid currentColor; border-radius:10px;
+      font-size:13px; opacity:.88
+    }
+    @media (min-width:900px){
+      .cred{gap:32px}
+      .cred .badge{padding:8px 12px; border-radius:12px; font-size:14px}
+    }
+
+    .cards{grid-column:1 / -1; display:grid; gap:16px}
+    @media (min-width:900px){.cards{gap:24px; grid-template-columns:repeat(3,1fr)}}
+    .card{
+      background:#fff; border:1px solid var(--border-light);
+      border-radius:var(--radius); padding:18px; box-shadow:var(--shadow-soft)
+    }
+    @media (min-width:900px){ .card{padding:24px} }
+
+    .timeline{grid-column:1 / -1; display:grid; gap:16px}
+    @media (min-width:900px){.timeline{gap:24px; grid-template-columns:repeat(4,1fr)}}
+    .step{
+      background:#fff; border:1px solid var(--border-light);
+      border-radius:var(--radius); padding:18px; box-shadow:var(--shadow-soft)
+    }
+    @media (min-width:900px){ .step{padding:24px} }
+
+    .examples{grid-column:1 / -1; display:grid; gap:16px}
+    @media (min-width:900px){.examples{gap:24px; grid-template-columns:repeat(2,1fr)}}
+    .example{
+      background:#fff; border:1px solid var(--border-light);
+      border-radius:var(--radius); padding:12px; box-shadow:var(--shadow-soft)
+    }
+    @media (min-width:900px){ .example{padding:16px} }
+    .example img{border-radius:12px; cursor:pointer}
+
+    .lightbox{
+      position:fixed; inset:0; background:rgba(0,0,0,.8);
+      display:none; align-items:center; justify-content:center; z-index:999
+    }
+    .lightbox.open{display:flex}
+    .lightbox img{max-width:90vw; max-height:90vh; border-radius:12px}
+
+    /* Forms */
+    form{display:grid; gap:14px}
+    @media (min-width:900px){ form{gap:16px} }
+    label{font-size:14px; font-weight:600}
+    input,select,textarea{
+      width:100%; padding:12px 14px; border-radius:12px;
+      border:1px solid var(--border-light);
+      background:#fff; color:var(--ink-dark); outline:none
+    }
+    input:focus,select:focus,textarea:focus{
+      box-shadow:0 0 0 3px rgba(10,92,216,.15); border-color:#cfe0ff
+    }
+    textarea{min-height:140px; resize:vertical}
+    .row{display:grid; gap:14px}
+    @media (min-width:760px){.row{grid-template-columns:1fr 1fr}}
+
+    /* Booking card */
+    .booking-card{
+      background:#fff; border:1px solid var(--border-light);
+      border-radius:16px; padding:18px; box-shadow:var(--shadow-soft)
+    }
+    .booking-card h3{margin:0 0 6px}
+    .booking-card p{margin:0 0 12px; color:var(--muted)}
+
+    /* Map */
+    .service-map{
+      width:100%; min-height:240px;
+      border:1px solid var(--border-light);
+      border-radius:12px; overflow:hidden; margin-top:10px
+    }
+    @media (min-width:900px){ .service-map{min-height:340px} }
+
+    /* Footer */
+    footer{border-top:1px solid var(--border-light); padding:28px 16px; background:#E1E6EC}
+    @media (min-width:900px){ footer{padding:32px 24px} }
+    .footer-grid{
+      max-width:var(--maxw); margin:0 auto;
+      display:grid; gap:16px; grid-template-columns:1fr
+    }
+    @media (min-width:900px){ .footer-grid{gap:24px; grid-template-columns:repeat(12,1fr)} }
+    .foot-col{grid-column:span 1}
+    @media (min-width:900px){ .foot-col{grid-column:span 3} }
+    .foot-legal{grid-column:1 / -1; color:#5b626d; margin-top:8px}
+
+    /* FAQ rail + wide content on desktop */
+    .faq-title{grid-column:1 / -1}
+    .faq-list{grid-column:1 / -1}
+    @media (min-width:900px){
+      .faq-title{grid-column:1 / span 3; align-self:start}
+      .faq-list{grid-column:4 / span 9; max-width:820px}
+    }
+    .faq-list details{
+      background:#fff; border:1px solid var(--border-light);
+      border-radius:12px; padding:10px 14px; margin-bottom:12px;
+      box-shadow:var(--shadow-soft)
+    }
+    .faq-list summary{cursor:pointer; font-weight:600; outline:none}
+    .faq-list p{margin:10px 0 0}
+  </style>
 </head>
 <body>
-<header class="top"><div class="wrap"><img src="../assets/SkyGUARD2.png" alt=""><div><b id="bizName">SkyGUARD</b><small>Drone inspections & aerial documentation</small></div><span class="sp"></span><a class="ct" id="contact" href="tel:+15312339962">Contact us</a></div></header>
-<div id="app"><div class="center"><p class="mute">Loading your report…</p></div></div>
-<footer><div class="wrap" id="foot"></div></footer>
-<script type="module">
-import { getOne, configured } from "../portal/fb.js";
-const SG = window.SG, { esc, money, fmtD, fmtLong } = SG;
-const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const app = $("#app"), qs = new URLSearchParams(location.search);
-const I = {
-  pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 14h6M9 17h4"/>', zip: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', file: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>',
-  link: '<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>', pay: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/>', phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>'
-};
-const ico = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
-const fmtSize = b => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.max(1, Math.round((b || 0) / 1e3)) + " KB";
-const safeUrl = u => /^(https:|blob:|data:image)/i.test(String(u || "")) || (location.protocol === "http:" && /^http:/i.test(String(u || ""))) ? u : "#";
-const telOf = p => "tel:" + String(p || "").replace(/[^\d+]/g, "").replace(/^(\d{10})$/, "+1$1");
 
-function setBiz(s) {
-  const b = s?.biz || {}; $("#bizName").textContent = (s?.logoLine1 || "SkyGUARD");
-  const ph = b.phone || "(531) 233-9962"; $("#contact").href = telOf(ph); $("#contact").innerHTML = `Call<span class="num"> ${esc(ph)}</span>`;
-  $("#foot").innerHTML = `<div><b>${esc(b.name || "SkyGuard Services LLC")}</b><br>FAA Part 107 certified · Fully insured</div><div>${esc(ph)}<br>${b.email ? `<a href="mailto:${esc(b.email)}">${esc(b.email)}</a>` : ""}</div><div>${b.web ? `<a href="https://${esc(String(b.web).replace(/^https?:\/\//, ""))}" target="_blank" rel="noopener">${esc(b.web)}</a>` : ""}</div>`;
-}
-function gone(msg) {
-  document.title = "SkyGUARD";
-  app.innerHTML = `<div class="center"><div class="card pad" style="max-width:460px"><h2 style="margin-bottom:8px">This link isn’t active</h2><p class="mute" style="margin:0 0 16px">${esc(msg || "It may have been turned off, or the address is incomplete. Please check the link you were sent, or get in touch and we’ll send a fresh one.")}</p><a class="btn pri" href="${$("#contact").href}">${ico("phone")} Contact SkyGuard</a></div></div>`;
-}
+  <!-- HEADER -->
+  <header id="siteHeader" class="fade-up">
+    <nav class="nav" role="navigation" aria-label="Primary">
+      <div class="brand">
+        <img src="assets/SkyGUARD2.png" alt="SkyGUARD logo" width="96" height="96" />
+        <div class="name">SkyGUARD</div>
+      </div>
 
-/* ============ REPORT ============ */
-let P = null, photos = [], byId = {}, sets = {};
-const gal = () => photos.filter(p => !p.x);
-const full = u => !u ? "" : /^(https?:|blob:|data:)/.test(u) ? u : P.ub + u;
-async function loadReport(t) {
-  const pub = await getOne("public_reports/" + t);
-  if (!pub) return gone();
-  P = pub; await SG.setSettings({ ...SG.DEFAULTS, ...(pub.settings || {}) }); setBiz(pub.settings);
-  photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: full(p.t), webUrl: full(p.m), origUrl: full(p.o) }));
-  byId = Object.fromEntries(photos.map(p => [p.id, p]));
-  document.title = `${pub.title || "Inspection Report"}${pub.site ? " — " + pub.site.split("\n")[0] : ""} · SkyGUARD`;
-  pub.published ? drawReport() : drawProgress();
-}
-function stepsHTML(stage, log) {
-  return `<div class="track">${SG.STAGES.map((s, i) => `<div class="tstep ${i < stage || (i === stage && i === 5) ? "done" : ""} ${i === stage && i < 5 ? "cur" : ""}"><i>${i < stage || (i === 5 && stage === 5) ? "✓" : i + 1}</i><div><b>${esc(s.t)}</b><span>${i === stage && i < 5 ? esc(s.c) : log?.[i] && i <= stage ? "Completed " + fmtD(log[i]) : esc(s.c)}</span></div></div>`).join("")}</div>`;
-}
-function drawProgress() {
-  const p = P, st = Math.min(5, p.stage || 0), pct = Math.round((st + 1) / 6 * 100);
-  app.innerHTML = `<div class="plain-hero"><div class="wrap"><div class="eyebrow">Report progress</div><h1 style="font-size:clamp(26px,5vw,38px);margin:8px 0 6px">${esc(p.title || "Your inspection report")}</h1><div style="color:#d6e2ef;font-size:17px">${esc((p.site || "").replace(/\n/g, ", "))}</div></div></div>
-   <main><div class="wrap" style="max-width:720px"><div class="card pad">
-    <div class="row"><div style="margin-right:auto"><div class="mute" style="font-size:14px">Prepared for</div><b style="font-size:18px">${esc(p.client?.name || "")}</b></div>${p.expectedDate && st < 5 ? `<div style="text-align:right"><div class="mute" style="font-size:14px">Expected</div><b style="font-size:18px">${fmtLong(p.expectedDate)}</b></div>` : ""}</div>
-    <div class="pbar"><i style="width:${pct}%"></i></div><div class="mute" style="font-size:14px;margin-bottom:20px">${esc(SG.STAGES[st].t)} · step ${st + 1} of 6</div>
-    ${stepsHTML(st, p.stageLog)}
-    ${p.stageNote ? `<div class="note"><b>A note from us:</b> ${esc(p.stageNote)}</div>` : ""}
-    <p class="mute" style="font-size:14px;margin:20px 0 0">Keep this link — your finished report, photos and downloads will appear right here. This page updates on its own.</p></div></div></main>`;
-}
-function drawReport() {
-  const p = P, cov = byId[p.coverPhotoId] || photos[0], cond = SG.COND[p.condition];
-  const pdfFile = (p.files || []).find(f => f.type === "application/pdf" && /report/i.test(f.name)) || null;
-  const otherFiles = (p.files || []).filter(f => f !== pdfFile);
-  const findings = p.findings || [], details = Object.entries(p.details || {});
-  const sevCount = findings.reduce((m, f) => (m[f.severity] = (m[f.severity] || 0) + 1, m), {});
-  app.innerHTML = `<div class="hero" style="${cov ? `background-image:url('${esc(safeUrl(cov.webUrl))}')` : ""}"><div class="wrap"><div class="eyebrow">Aerial inspection report</div><h1>${esc(p.title || "Inspection Report")}</h1><div class="addr">${esc((p.site || "").replace(/\n/g, ", "))}</div>
-    <div class="meta">${p.client?.name ? `<div>Prepared for<b>${esc([p.client.name, p.client.company].filter(Boolean).join(" · "))}</b></div>` : ""}${p.inspectionDate ? `<div>Inspected<b>${fmtLong(p.inspectionDate)}</b></div>` : ""}${p.deliveredDate ? `<div>Delivered<b>${fmtLong(p.deliveredDate)}</b></div>` : ""}${p.number ? `<div>Report<b>${esc(p.number)}</b></div>` : ""}</div></div></div>
-  <main><div class="wrap">
-   <section class="sumgrid">
-    <div class="card pad">${cond ? `<div class="cond" style="background:${cond.c}">Overall condition: ${esc(cond.t)}</div>` : ""}<h2 style="margin-bottom:10px">Summary</h2>
-     ${p.summary ? `<p class="summary" style="margin:0">${esc(p.summary)}</p>` : `<p class="mute" style="margin:0">See the findings and photos below.</p>`}
-     <div class="facts"><div class="fact"><b>${gal().length}</b><span>photos</span></div><div class="fact"><b>${findings.length}</b><span>finding${findings.length === 1 ? "" : "s"}</span></div><div class="fact"><b>${sevCount.severe || 0}</b><span>severe</span></div></div></div>
-    <div class="card pad"><h2 style="margin-bottom:12px">Downloads</h2><div class="dl">
-     ${pdfFile ? `<a class="main-dl" href="${esc(safeUrl(pdfFile.url))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>PDF report</b><small>${fmtSize(pdfFile.size)} · print or send to your insurer</small></span></a>`
-      : `<button class="main-dl" id="mkPdf"><span class="ic">${ico("pdf")}</span><span><b>PDF report</b><small>Builds a printable copy on your device</small></span></button>`}
-     ${gal().length ? `<button id="zipAll"><span class="ic">${ico("zip")}</span><span><b>All photos, full resolution</b><small>${gal().length} photos · ${fmtSize(gal().reduce((s, x) => s + (x.size || 0), 0))} · ZIP</small></span></button>` : ""}
-     ${otherFiles.map(f => `<a href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener" download><span class="ic">${ico("file")}</span><span><b>${esc(f.name)}</b><small>${fmtSize(f.size)}</small></span></a>`).join("")}
-     ${(p.links || []).map(l => `<a href="${esc(safeUrl(l.url) === "#" && /^http:/.test(l.url) ? l.url : safeUrl(l.url))}" target="_blank" rel="noopener"><span class="ic">${ico("link")}</span><span><b>${esc(l.label || "Open link")}</b><small>${esc(String(l.url).replace(/^https?:\/\//, "").slice(0, 46))}</small></span></a>`).join("")}
-    </div></div>
-   </section>
-   ${sectionsHTML()}
-   ${findings.length ? `<div class="sec-h"><h2>Findings</h2><small>${findings.length} item${findings.length === 1 ? "" : "s"}</small></div>
-    <div class="card pad" style="margin-bottom:14px"><table class="glance">${findings.map((f, i) => { const s = SG.SEV[f.severity] || SG.SEV.info; return `<tr><td style="width:34px;color:var(--mute);font-weight:700">${i + 1}</td><td><a href="#f-${esc(f.id)}">${esc(f.title || "Finding")}</a><div class="mute" style="font-size:13px">${esc(f.location || "")}</div></td><td style="text-align:right;white-space:nowrap"><span class="dot" style="background:${s.c}"></span>${s.t}</td></tr>`; }).join("")}</table></div>
-    ${findings.map((f, i) => { const s = SG.SEV[f.severity] || SG.SEV.info, ph = (f.photoIds || []).map(id => byId[id]).filter(Boolean); return `<article class="card finding" id="f-${esc(f.id)}" style="--sev:${s.c}"><div class="fh"><h3>${i + 1}. ${esc(f.title || "Finding")}</h3><span class="sev">${s.t}</span></div>${f.location ? `<div class="loc">📍 ${esc(f.location)}</div>` : ""}${f.detail ? `<p>${esc(f.detail)}</p>` : ""}${f.recommendation ? `<div class="rec"><b>Recommendation:</b> ${esc(f.recommendation)}</div>` : ""}
-     ${ph.length ? `<div class="fthumbs">${ph.map(x => `<button data-ph="${esc(x.id)}" data-set="f${i}" aria-label="Open photo ${x.n}"><img loading="lazy" src="${esc(safeUrl(x.thumbUrl))}" alt="${esc(x.caption || "Photo " + x.n)}"><span>${x.n}</span></button>`).join("")}</div>` : ""}</article>`; }).join("")}` : ""}
-   ${gal().length ? `<div class="sec-h"><h2>${(p.sections || []).length ? "All photos" : "Photos"}</h2><small>Tap any photo to view it full screen</small></div><div id="gal"></div>` : ""}
-   ${details.length || p.recommendations ? `<div class="sumgrid" style="margin-top:34px">${details.length ? `<section class="card pad"><h2 style="margin-bottom:8px">Inspection details</h2><table class="details">${[["Property", (p.site || "").replace(/\n/g, ", ")], ["Inspection date", fmtLong(p.inspectionDate)], ...details].filter(r => r[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></section>` : ""}
-    ${p.recommendations ? `<section class="card pad"><h2 style="margin-bottom:8px">Recommendations</h2><p class="prose">${esc(p.recommendations)}</p></section>` : ""}</div>` : ""}
-   ${(p.docs || []).length ? `<div class="sec-h"><h2>Billing</h2></div><div class="docs">${p.docs.map(d => { const lbl = SG.LBL[d.status] || d.status; const owe = d.type === "invoice" && !["paid", "void"].includes(d.status) && d.balance > 0; return `<div class="card docrow"><div class="g"><b>${d.type === "estimate" ? "Estimate" : d.kind === "advance" ? "Advance invoice" : "Invoice"} ${esc(d.number)}</b><div class="mute" style="font-size:14px">${owe ? "Balance due " + money(d.balance) : "Total " + money(d.total)}</div></div><span class="pill ${esc(d.status)}">${esc(lbl)}</span><a class="btn ${owe ? "pri" : ""}" href="?d=${encodeURIComponent(d.token)}">${owe ? "View & pay" : "View"}</a></div>`; }).join("")}</div>` : ""}
-   ${p.disclaimer ? `<section class="card pad" style="margin-top:34px"><h3 style="font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin-bottom:8px">Scope & limitations</h3><div class="disc">${esc(p.disclaimer)}</div></section>` : ""}
-  </div></main>`;
-  if (gal().length) drawGallery();
-  $$(".ba input").forEach(r => r.oninput = () => { const b = r.closest(".ba"); b.querySelector(".after").style.clipPath = `inset(0 0 0 ${r.value}%)`; b.querySelector(".handle").style.left = r.value + "%"; });
-  app.onclick = e => {
-    const b = e.target.closest("[data-ph]"); if (b) { const set = b.dataset.set; const ids = set === "gal" ? galIds : sets[set] || (findings[+set.slice(1)].photoIds || []).filter(id => byId[id]); return lightbox(ids, ids.indexOf(b.dataset.ph)); }
-    if (e.target.closest("#mkPdf")) return makePdf();
-    if (e.target.closest("#zipAll")) return zipAll();
-  };
-}
+      <button class="menu-toggle" id="menuBtn" aria-expanded="false" aria-controls="primaryNav" aria-label="Toggle menu">☰</button>
 
-function sectionsHTML() {
-  const img = id => byId[id];
-  return (P.sections || []).map((s, si) => {
-    const head = `<div class="sec-h"><h2>${esc(s.title || "")}</h2></div>`;
-    if (s.type === "photos") { const items = (s.items || []).filter(i => img(i.photoId)); if (!items.length) return ""; const key = "s" + si; sets[key] = items.map(i => i.photoId); items.forEach(i => { if (i.label) capOf[i.photoId] = i.label; });
-      const one = ["1", "2"].includes(String(s.layout));
-      return `<section class="sec">${head}<div class="sgrid ${one ? "" : "two"} ${String(s.layout) === "1" ? "one" : ""}">${items.map(i => `<figure>${i.label ? `<figcaption>${esc(i.label)}</figcaption>` : ""}<button data-ph="${esc(i.photoId)}" data-set="${key}" aria-label="Open ${esc(i.label || "photo")}"><img loading="lazy" src="${esc(safeUrl(img(i.photoId)[one ? "webUrl" : "thumbUrl"]))}" alt="${esc(i.label || "")}"></button></figure>`).join("")}</div></section>`; }
-    if (s.type === "annotated") { const main = img(s.mainId); if (!main) return ""; const ms = s.markers || [], key = "s" + si; sets[key] = [s.mainId, ...ms.map(m => m.photoId).filter(img)]; capOf[s.mainId] = capOf[s.mainId] || s.title; ms.forEach((m, i) => { if (m.photoId) capOf[m.photoId] = `${i + 1}. ${m.label || ""}`; });
-      return `<section class="sec">${head}<div class="card" style="padding:12px"><div class="annofig"><img src="${esc(safeUrl(main.webUrl))}" alt="${esc(s.title || "")}">${ms.map((m, i) => `<button class="mk" style="left:${(+m.x || 0) * 100}%;top:${(+m.y || 0) * 100}%" ${m.photoId && img(m.photoId) ? `data-ph="${esc(m.photoId)}" data-set="${key}"` : ""} aria-label="${i + 1}. ${esc(m.label || "")}"><i>${i + 1}</i></button>`).join("")}${s.north?.show !== false ? `<span class="north" aria-label="North"><span class="ar" style="transform:rotate(${+s.north?.angle || 0}deg)"></span><b>N</b></span>` : ""}</div>
-        ${ms.length ? `<div class="details4">${ms.map((m, i) => `<figure><figcaption><span>${i + 1}</span>${esc(m.label || "")}</figcaption>${img(m.photoId) ? `<button data-ph="${esc(m.photoId)}" data-set="${key}"><img loading="lazy" src="${esc(safeUrl(img(m.photoId).thumbUrl))}" alt="${esc(m.label || "")}"></button>` : ""}</figure>`).join("")}</div>` : ""}</div></section>`; }
-    if (s.type === "compare") { const pairs = (s.pairs || []).filter(p => img(p.a) && img(p.b)); if (!pairs.length) return "";
-      return `<section class="sec">${head}${s.bannerTitle || s.bannerText ? `<div class="banner">${s.bannerTitle ? `<b>${esc(s.bannerTitle)}</b>` : ""}${esc(s.bannerText || "")}</div>` : ""}${pairs.map(p => `<div class="ba"><img src="${esc(safeUrl(img(p.a).webUrl))}" alt="${esc(s.leftLabel || "Before")}"><div class="after"><img src="${esc(safeUrl(img(p.b).webUrl))}" alt="${esc(s.rightLabel || "After")}"></div><span class="handle"></span><span class="lab l">${esc(s.leftLabel || "Before")}</span><span class="lab r">${esc(s.rightLabel || "After")}</span><input type="range" min="0" max="100" value="50" aria-label="Compare"></div>`).join("")}<p class="mute" style="font-size:14px;margin:0">Drag across the image to compare.</p></section>`; }
-    if (s.type === "recs") { const o = (s.options || []).filter(x => x.title), x = (s.extras || []).filter(e => e.name);
-      return `<section class="sec">${head}<div class="card pad"><h3 style="font-size:19px;margin-bottom:6px">${esc(s.heading || "")}</h3>${s.intro ? `<p class="mute" style="margin:0 0 16px">${esc(s.intro)}</p>` : ""}
-       <div class="opts">${o.map((v, i) => `<div class="opt"><span class="n">${i + 1}</span><b>${esc(v.title)}</b><span class="pr">${esc(v.price || "")}</span>${v.desc ? `<p>${esc(v.desc)}</p>` : ""}</div>`).join("")}
-       ${x.length ? `<div class="opt"><span class="n">${o.length + 1}</span><b>${esc(s.extrasTitle || "")}</b><span></span><div style="grid-column:2/4"><table class="xtable">${x.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(e.price || "")}</td></tr>`).join("")}</table>${s.extrasNote ? `<p class="mute" style="font-size:13px;margin:8px 0 0">${esc(s.extrasNote)}</p>` : ""}</div></div>` : ""}</div>
-       ${s.footnote ? `<p class="mute" style="font-size:13px;margin:16px 0 0">${esc(s.footnote)}</p>` : ""}</div>
-       ${s.closingNote || s.servicesText ? `<div class="sumgrid" style="margin-top:14px">${s.closingNote ? `<div class="card pad"><b>Thank you for choosing SkyGuard!</b><p class="mute" style="margin:6px 0 0">${esc(s.closingNote)}</p></div>` : ""}${s.servicesText || s.servicesUrl ? `<div class="card pad"><b>${esc(s.servicesTitle || "")}</b><p class="mute" style="margin:6px 0 12px">${esc(s.servicesText || "")}</p>${s.servicesUrl ? `<a class="btn" href="${esc(/^https?:/.test(s.servicesUrl) ? s.servicesUrl : "https://" + s.servicesUrl)}" target="_blank" rel="noopener">${esc(s.servicesLabel || "Learn more")}</a>` : ""}</div>` : ""}</div>` : ""}</section>`; }
-    if (s.type === "text" && s.body) return `<section class="sec">${head}<div class="card pad"><p class="prose">${esc(s.body)}</p></div></section>`;
-    return "";
-  }).join("");
-}
-let galCat = "All", galShow = 60, galIds = [];
-function drawGallery() {
-  const G = gal(), cats = []; G.forEach(p => { if (!cats.includes(p.category)) cats.push(p.category); });
-  const list = G.filter(p => galCat === "All" || p.category === galCat); galIds = list.map(p => p.id);
-  $("#gal").innerHTML = `${cats.length > 1 ? `<div class="chips">${["All", ...cats].map(c => `<button class="chip ${c === galCat ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span>${c === "All" ? G.length : G.filter(p => p.category === c).length}</span></button>`).join("")}</div>` : ""}
-   <div class="gal">${list.slice(0, galShow).map(p => `<button data-ph="${esc(p.id)}" data-set="gal" aria-label="Open photo ${p.n}"><img loading="lazy" src="${esc(safeUrl(p.thumbUrl))}" alt="${esc(p.caption || "Photo " + p.n)}"><span class="n">${p.n}</span>${p.caption ? `<span class="cp">${esc(p.caption)}</span>` : ""}</button>`).join("")}</div>
-   ${list.length > galShow ? `<div class="more-btn"><button class="btn" id="galMore">Show ${Math.min(60, list.length - galShow)} more of ${list.length - galShow}</button></div>` : ""}`;
-  $("#gal").onclick = e => { const c = e.target.closest("[data-cat]"); if (c) { galCat = c.dataset.cat; galShow = 60; drawGallery(); } if (e.target.closest("#galMore")) { galShow += 60; drawGallery(); } };
-}
-const capOf = {};
-function lightbox(ids, i) {
-  if (!ids.length) return; const lb = document.createElement("div"); lb.className = "lb"; lb.setAttribute("role", "dialog"); document.body.appendChild(lb); document.body.style.overflow = "hidden";
-  const close = () => { lb.remove(); document.body.style.overflow = ""; removeEventListener("keydown", key); };
-  const go = d => { i = (i + d + ids.length) % ids.length; draw(); };
-  const key = e => { if (e.key === "Escape") close(); if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); };
-  addEventListener("keydown", key);
-  const draw = () => { const p = byId[ids[i]];
-    lb.innerHTML = `<div class="bar"><span class="t">${ids.length > 1 ? `${i + 1} of ${ids.length}` : ""}${p.category ? " · " + esc(p.category) : ""}</span><a href="${esc(safeUrl(p.origUrl))}" target="_blank" rel="noopener" download="${esc(p.name || "photo.jpg")}">${ico("zip")} Original</a><button data-x aria-label="Close">✕</button></div>
-     <div class="stage"><img src="${esc(safeUrl(p.webUrl))}" alt="${esc(p.caption || "")}">${ids.length > 1 ? `<button class="nav prev" data-go="-1" aria-label="Previous">‹</button><button class="nav next" data-go="1" aria-label="Next">›</button>` : ""}</div>
-     <div class="cap">${esc(capOf[p.id] || p.caption || "")}<small>${ids.length > 1 ? "Swipe or use the arrow keys" : ""}</small></div>`;
-    const nx = byId[ids[(i + 1) % ids.length]]; if (nx) { const im = new Image(); im.src = nx.webUrl; } };
-  lb.onclick = e => { const g = e.target.closest("[data-go]"); if (g) return go(+g.dataset.go); if (e.target.closest("[data-x]") || e.target.classList.contains("stage")) close(); };
-  let x0 = null; lb.addEventListener("touchstart", e => x0 = e.touches[0].clientX, { passive: true });
-  lb.addEventListener("touchend", e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); x0 = null; });
-  draw();
-}
-function busy(title) {
-  const b = document.createElement("div"); b.className = "busy"; b.innerHTML = `<div class="card"><h3 style="margin-bottom:6px">${esc(title)}</h3><div class="pbar"><i style="width:0"></i></div><p class="mute" style="margin:0;font-size:14px" id="bt">Starting…</p><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="bx">Cancel</button></div></div>`;
-  document.body.appendChild(b); const api = { cancelled: false, set(f, t) { $("i", b).style.width = Math.round(f * 100) + "%"; if (t) $("#bt", b).textContent = t; }, done(t) { $("#bt", b).textContent = t; $("#bx", b).textContent = "Close"; $("#bx", b).onclick = () => b.remove(); }, close() { b.remove(); } };
-  $("#bx", b).onclick = () => { api.cancelled = true; b.remove(); }; return api;
-}
-async function makePdf() {
-  const bz = busy("Building your PDF report");
-  try { const shape = { ...P, photos: photos.map(p => ({ ...p })) };
-    const blob = await SG.buildReportPDF(shape, { appendix: !(P.sections || []).length && gal().length <= 300, galleryUrl: location.href.split("#")[0] }, (f, t) => bz.set(f, t)); if (bz.cancelled) return;
-    SG.saveBlob(`${(P.title || "Inspection Report")}${P.site ? " - " + P.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf", blob); bz.done(`Done — ${fmtSize(blob.size)}. Check your downloads.`);
-  } catch (e) { console.error(e); bz.done("Sorry — the PDF couldn’t be built on this device. Please contact us and we’ll send it."); }
-}
-async function zipAll() {
-  if (!window.JSZip) return alert("The download tool is still loading — try again in a moment.");
-  const G = gal(), total = G.reduce((s, p) => s + (p.size || 0), 0), LIMIT = 450e6;
-  const parts = []; let curP = [], sz = 0; for (const p of G) { if (curP.length && sz + (p.size || 0) > LIMIT) { parts.push(curP); curP = []; sz = 0; } curP.push(p); sz += p.size || 0; } if (curP.length) parts.push(curP);
-  const bz = busy(parts.length > 1 ? `Downloading photos in ${parts.length} parts` : "Downloading all photos");
-  const base = `${(P.site || P.title || "SkyGuard photos").split("\n")[0]}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 80);
-  let doneBytes = 0;
-  try {
-    for (let k = 0; k < parts.length; k++) {
-      const zip = new JSZip(), names = new Set();
-      let idx = 0; const work = async () => { while (idx < parts[k].length) { if (bz.cancelled) return; const p = parts[k][idx++];
-        const r = await fetch(p.origUrl, { mode: "cors" }); if (!r.ok) throw new Error("fetch"); const b = await r.blob();
-        let nm = `${String(p.n).padStart(3, "0")} ${(p.name || "photo.jpg")}`.replace(/[\\/:*?"<>|]/g, "_"); while (names.has(nm)) nm = "_" + nm; names.add(nm);
-        zip.file((p.category && p.category !== "General" ? p.category.replace(/[\\/:*?"<>|]/g, "_") + "/" : "") + nm, b); doneBytes += p.size || b.size;
-        bz.set(doneBytes / total * .9, `Downloaded ${fmtSize(doneBytes)} of ${fmtSize(total)}`); } };
-      await Promise.all([work(), work(), work(), work()]); if (bz.cancelled) return;
-      bz.set(doneBytes / total * .9, parts.length > 1 ? `Packing part ${k + 1} of ${parts.length}…` : "Packing ZIP…");
-      const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
-      SG.saveBlob(`${base}${parts.length > 1 ? ` part ${k + 1} of ${parts.length}` : ""}.zip`, blob);
+      <div class="nav-cta">
+        <a class="btn btn-ghost" href="tel:+15312339962">
+          <span class="label-long">Call (531) 233-9962</span>
+          <span class="label-short">Call</span>
+        </a>
+      </div>
+    </nav>
+
+    <!-- Links panel -->
+    <div id="primaryNav" class="nav-links">
+      <a href="#services">Services</a>
+      <a href="#process">Process</a>
+      <a href="#examples">Report Examples</a>
+      <a href="#faq">FAQ</a>
+      <a href="#contact">Contact</a>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <section class="section dark">
+    <div class="container">
+      <div class="hero__text fade-up">
+        <h1>Roof inspections, done right—fast, documented, insured.</h1>
+        <p class="muted measure" style="color:var(--ink-light)">
+          Professional drone surveys and condition reports for homes and commercial buildings.
+          Evidence-grade photosets, clear summaries, and rapid turnaround.
+        </p>
+        <div style="display:flex; gap:12px; flex-wrap:wrap; margin-top:20px">
+          <a class="btn btn-primary" href="#contact">Contact Us</a>
+          <a class="btn btn-ghost" href="#services">See What’s Included</a>
+        </div>
+      </div>
+
+      <div class="hero__media fade-up">
+        <div class="hero__card">
+          <img src="assets/skyguard-headshot.jpg" alt="Kaden Wegner — SkyGUARD" loading="eager" />
+          <div>
+            <div style="font-weight:700">Direct Line</div>
+            <div class="muted" style="margin-bottom:10px">Mon–Fri 8:00–17:00 (varies seasonally with daylight)</div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap">
+              <a class="btn btn-primary" href="tel:+15312339962">Call</a>
+              <a class="btn btn-ghost" href="mailto:Support@skyguard-services.com?subject=Inspection%20Request">Email</a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cred fade-up">
+        <div class="badge">FAA Part 107 Certified</div>
+        <div class="badge">Commercial Liability Insured</div>
+        <div class="badge">Trusted by Contractors & Adjusters</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- WHAT'S INCLUDED -->
+  <section id="services" class="section light">
+    <div class="container">
+      <div class="fade-up">
+        <h2>What’s Included</h2>
+        <p class="muted measure">High-resolution imaging and concise reporting designed to support decisions.</p>
+      </div>
+
+      <div class="cards">
+        <article class="card fade-up">
+          <h3>Full-Roof Imaging</h3>
+          <p>Orthomosaic top-down and side-angle captures for every slope; consistent framing and naming.</p>
+        </article>
+        <article class="card fade-up">
+          <h3>Critical Detail Close-ups</h3>
+          <p>Metals, penetrations, terminations, seams, flashings, and skylights—shot lists that don’t miss.</p>
+        </article>
+        <article class="card fade-up">
+          <h3>Condition Summary</h3>
+          <p>Clear findings plus recommended next actions aligned to your goals (repair, replace, claim).</p>
+        </article>
+        <article class="card fade-up">
+          <h3>Evidence Package</h3>
+          <p>Labeled highlights plus a link to all unannotated originals for independent review.</p>
+        </article>
+        <article class="card fade-up">
+          <h3>Fast Delivery</h3>
+          <p>Turnaround measured in hours; shareable download link for report and photos.</p>
+        </article>
+        <article class="card fade-up">
+          <h3>Commercial & Residential</h3>
+          <p>From single-family to large footprints—documented safely and consistently.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- PROCESS -->
+  <section id="process" class="section light" style="background:#FFFFFF">
+    <div class="container">
+      <div class="fade-up"><h2>How It Works</h2></div>
+      <div class="timeline">
+        <div class="step fade-up"><strong>1. Schedule</strong><p class="muted">Pick a time; confirm access and restrictions.</p></div>
+        <div class="step fade-up"><strong>2. Capture</strong><p class="muted">On-site flight plan; safe, consistent angles.</p></div>
+        <div class="step fade-up"><strong>3. Review</strong><p class="muted">Sort, label, and summarize findings.</p></div>
+        <div class="step fade-up"><strong>4. Deliver</strong><p class="muted">Shareable download link with originals and report.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REPORT EXAMPLES -->
+  <section id="examples" class="section light">
+    <div class="container">
+      <div class="fade-up">
+        <h2>Report Examples</h2>
+        <p class="muted measure">A peek at how deliverables are structured—clear, consistent, and easy to review.</p>
+      </div>
+      <div class="examples">
+        <figure class="example fade-up">
+          <img src="assets/ResidentialExample1.png" alt="Residential report example cover page" loading="lazy" />
+          <figcaption class="muted">Residential — Cover & contents</figcaption>
+        </figure>
+        <figure class="example fade-up">
+          <img src="assets/ResidentialExample2.png" alt="Residential report example damage detail page" loading="lazy" />
+          <figcaption class="muted">Residential — Damage details</figcaption>
+        </figure>
+        <figure class="example fade-up">
+          <img src="assets/CommercialExample1.png" alt="Commercial report example cover page" loading="lazy" />
+          <figcaption class="muted">Commercial — Cover & contents</figcaption>
+        </figure>
+        <figure class="example fade-up">
+          <img src="assets/CommercialExample2.png" alt="Commercial report example detail page" loading="lazy" />
+          <figcaption class="muted">Commercial — Detail page</figcaption>
+        </figure>
+      </div>
+    </div>
+    <div id="lightbox" class="lightbox" aria-modal="true" role="dialog">
+      <img id="lightboxImg" alt="">
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section id="faq" class="section light" style="background:#F7F9FB">
+    <div class="container">
+      <div class="faq-title fade-up"><h2>FAQ</h2></div>
+      <div class="faq-list fade-up">
+        <details>
+          <summary>Are you licensed and insured?</summary>
+          <p>Yes. FAA Part 107 certified and commercially insured.</p>
+        </details>
+        <details>
+          <summary>How fast can you deliver?</summary>
+          <p>Often same-day; most jobs within 24–48 hours.</p>
+        </details>
+        <details>
+          <summary>What’s your service area?</summary>
+          <p>Within a 50-mile radius of central Gretna, Nebraska, including the Omaha metro.</p>
+        </details>
+        <details>
+          <summary>How do I receive the files?</summary>
+          <p>We provide a shareable download link to the full photo set and the PDF report.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTACT + ADDITIONAL DETAILS -->
+  <section id="contact" class="section light">
+    <div class="container">
+      <div class="contact-left fade-up">
+        <h2>Contact Us</h2>
+
+        <!-- Booking (Square Appointments widget) -->
+        <div class="booking-card" style="margin-bottom:12px">
+          <h3>Schedule & Pay</h3>
+          <p class="muted measure">Choose Residential or Commercial in the widget below. Availability reflects your Google Calendar and time-off in Square.</p>
+          <!-- Start Square Appointments Embed Code -->
+          <script src='https://app.squareup.com/appointments/buyer/widget/so3y08si1942r5/LQYH7KAF81N8Z.js'></script>
+          <!-- End Square Appointments Embed Code -->
+          <!-- Plain button fallback -->
+          <p style="margin-top:12px">
+            <a style=" background-color:#006aff; color:white; height:40px; text-transform:uppercase; font-family:'Square Market','helvetica neue',helvetica,arial,sans-serif; letter-spacing:1px; line-height:38px; padding:0 28px; border-radius:3px; font-weight:500; font-size:14px; cursor:pointer; display:inline-block;"
+               href="https://app.squareup.com/appointments/buyer/widget/so3y08si1942r5/LQYH7KAF81N8Z" target="_blank" rel="noopener">
+              Book an appointment
+            </a>
+          </p>
+        </div>
+
+        <!-- Two-step contact form -->
+        <form id="quoteForm" data-to="Support@skyguard-services.com" novalidate>
+          <div id="step1">
+            <div class="row">
+              <div>
+                <label for="name">Name</label>
+                <input id="name" name="name" placeholder="Your full name" required />
+              </div>
+              <div>
+                <label for="email">Email</label>
+                <input id="email" name="email" type="email" placeholder="you@example.com" required />
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <label for="phone">Phone</label>
+                <input id="phone" name="phone" placeholder="123 456 7890" />
+              </div>
+              <div>
+                <label for="service">Service</label>
+                <select id="service" name="service">
+                  <option>Residential Roof Imaging</option>
+                  <option>Commercial Roof Imaging</option>
+                  <option>Storm Damage Documentation</option>
+                  <option>Insurance/Claim Photoset</option>
+                  <option>Other</option>
+                </select>
+              </div>
+            </div>
+            <button type="button" class="btn btn-primary" id="toStep2">Next</button>
+            <p class="form-legal">We’ll only use your info to respond to your inquiry.</p>
+          </div>
+
+          <div id="step2" style="display:none">
+            <div>
+              <label for="address">Property Address</label>
+              <input id="address" name="address" placeholder="Street, City, State" />
+            </div>
+            <div>
+              <label for="message">Details</label>
+              <textarea id="message" name="message" placeholder="Roof age, leaks, wind/hail date, timing…"></textarea>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap">
+              <button type="submit" class="btn btn-primary">Send</button>
+              <button type="button" class="btn btn-ghost" id="backStep">Back</button>
+            </div>
+            <p class="form-legal">Submitting opens your email app with a pre-filled message.</p>
+          </div>
+        </form>
+      </div>
+
+      <aside class="contact-right fade-up">
+        <div class="card" style="background:#fff">
+          <h2 style="margin-top:0">Additional Details</h2>
+          <p>
+            <strong>Hours:</strong> Monday–Friday 8:00–17:00
+            <span class="muted">(varies by time of year due to decreased sunlight)</span>
+          </p>
+          <p><strong>Service Area:</strong> Within a 50-mile radius of central Gretna, Nebraska</p>
+          <div style="height:10px"></div>
+          <h3>Direct Contacts</h3>
+          <p><strong>Phone:</strong> <a href="tel:+15312339962">(531) 233-9962</a></p>
+          <p><strong>Customer Service:</strong> <a href="mailto:Support@skyguard-services.com">Support@skyguard-services.com</a></p>
+          <p><strong>Personal:</strong> <a href="mailto:Kaden@skyguard-services.com">Kaden@skyguard-services.com</a> — Kaden Wegner</p>
+
+          <div id="officeMap" class="service-map"
+               data-lat="41.1398" data-lng="-96.2386" data-radius="80467"
+               aria-label="Map showing a 50-mile service radius centered on Gretna, Nebraska"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="fade-up">
+    <div class="footer-grid">
+      <div class="foot-col">
+        <strong>SkyGUARD</strong>
+        <p class="muted">Professional aerial roof documentation.</p>
+      </div>
+      <div class="foot-col">
+        <strong>Contact</strong>
+        <div>Phone: (531) 233-9962</div>
+        <div>Support: Support@skyguard-services.com</div>
+        <div>Personal: Kaden@skyguard-services.com</div>
+      </div>
+      <div class="foot-col">
+        <strong>Legal</strong>
+        <div>FAA Part 107 • Commercially Insured</div>
+      </div>
+      <div class="foot-col">
+        <strong>Service Area</strong>
+        <div>50-mile radius of central Gretna, Nebraska</div>
+      </div>
+      <div class="foot-legal">
+        © <span id="year"></span> SkyGUARD. All rights reserved.
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Mobile menu
+    const menuBtn = document.getElementById('menuBtn');
+    const primaryNav = document.getElementById('primaryNav');
+    menuBtn.addEventListener('click', ()=>{
+      const open = primaryNav.classList.toggle('open');
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+
+    // Fast reveal (no big delay)
+    const revealEls = Array.from(document.querySelectorAll('.fade-up'));
+    const io = new IntersectionObserver((entries)=>{
+      entries.forEach(entry=>{
+        if(entry.isIntersecting){
+          entry.target.classList.add('visible');
+          io.unobserve(entry.target);
+        }
+      });
+    }, {threshold:0.05, rootMargin:"0px 0px -5% 0px"});
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      revealEls.forEach(el=>el.classList.add('visible'));
+    } else {
+      revealEls.forEach(el=>io.observe(el));
     }
-    bz.set(1); bz.done("Done — check your downloads.");
-  } catch (e) { console.error(e); bz.done("Sorry — the photos couldn’t be bundled on this device. You can still save any photo from its full-screen view, or contact us for a download link."); }
-}
 
-/* ============ ESTIMATE / INVOICE ============ */
-async function loadDoc(t) {
-  const sh = await getOne("shared_docs/" + t); if (!sh || !sh.doc) return gone();
-  await SG.setSettings({ ...SG.DEFAULTS, ...(sh.settings || {}) }); await SG.ready; await SG.measureLogo(); setBiz(sh.settings);
-  const d = sh.doc, c = SG.calc(d), st = SG.statusOf(d), est = d.type === "estimate", title = SG.docTitle(d), S = SG.S;
-  const owe = !est && !["paid", "void", "draft"].includes(st) && c.balance > 0;
-  document.title = `${title} ${d.number} · ${S.biz.name}`;
-  app.innerHTML = `<main><div class="wrap"><div class="docview"><div class="sheet" id="sheet">${SG.renderPages(d)}</div>
-   <aside class="card pad no-print" style="position:sticky;top:16px"><div class="mute" style="font-size:14px">${esc(title)} ${esc(d.number)}</div>
-    <div class="amt">${money(est ? c.total : owe ? c.balance : c.total)}</div><div class="mute" style="font-size:14px;margin-bottom:14px">${est ? (c.deposit ? `Deposit due ${money(c.deposit)}` : "Estimate total") + (d.dueDate ? ` · valid until ${fmtD(d.dueDate)}` : "") : owe ? (d.dueDate && d.dueDate > d.issueDate ? `Due ${fmtD(d.dueDate)}` : "Due on receipt") : st === "paid" ? "Paid in full — thank you!" : "Total"}</div>
-    ${!est ? `<span class="pill ${esc(st)}" style="margin-bottom:14px">${esc(SG.LBL[st] || st)}</span>` : ""}
-    <div style="display:flex;flex-direction:column;gap:8px">${owe && S.payLink ? `<a class="btn ok" href="${esc(safeUrl(S.payLink))}" target="_blank" rel="noopener">${ico("pay")} Pay online</a>` : ""}
-     <button class="btn pri" id="dPdf">${ico("pdf")} Download PDF</button><button class="btn" onclick="print()">Print</button>
-     ${S.biz.email ? `<a class="btn" href="mailto:${esc(S.biz.email)}?subject=${encodeURIComponent(title + " " + d.number)}">Questions? Email us</a>` : ""}</div>
-    ${owe && !S.payLink ? `<p class="mute" style="font-size:14px;margin:14px 0 0">Payment options are listed at the bottom of the ${est ? "estimate" : "invoice"}.</p>` : ""}</aside></div></div></main>`;
-  document.fonts.ready.then(() => { const s = $("#sheet"); if (s) s.innerHTML = SG.renderPages(d); });
-  $("#dPdf").onclick = async e => { e.target.closest("button").disabled = true; try { SG.saveBlob(SG.docFileName(d), await SG.buildPDF(d)); } catch (er) { alert("Sorry — the PDF couldn’t be created."); } e.target.closest("button").disabled = false; };
-}
+    // Two-step form
+    const form = document.getElementById('quoteForm');
+    const s1 = document.getElementById('step1');
+    const s2 = document.getElementById('step2');
+    document.getElementById('toStep2').addEventListener('click', ()=>{
+      if(!form.reportValidity()) return;
+      s1.style.display='none'; s2.style.display='block';
+      window.scrollTo({top:form.offsetTop-70, behavior:'smooth'});
+    });
+    document.getElementById('backStep').addEventListener('click', ()=>{
+      s2.style.display='none'; s1.style.display='block';
+      window.scrollTo({top:form.offsetTop-70, behavior:'smooth'});
+    });
+    form.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const to = form.dataset.to || 'Support@skyguard-services.com';
+      const d = new FormData(form);
+      const fields = {
+        Name:d.get('name')||'',
+        Email:d.get('email')||'',
+        Phone:d.get('phone')||'',
+        Service:d.get('service')||'',
+        Address:d.get('address')||'',
+        Details:d.get('message')||''
+      };
+      const subject = encodeURIComponent('Contact — ' + fields.Name);
+      const body = encodeURIComponent(
+        Object.entries(fields).map(([k,v])=>`${k}: ${v}`).join('\n')
+      );
+      window.location.href = `mailto:${to}?subject=${subject}&body=${body}`;
+    });
 
-/* ============ boot ============ */
-(async () => {
-  await SG.ready;
-  if (!configured) return gone("This page isn’t connected yet.");
-  try {
-    const r = qs.get("r"), d = qs.get("d");
-    if (r && /^[A-Za-z0-9]{12,64}$/.test(r)) await loadReport(r);
-    else if (d && /^[A-Za-z0-9]{12,64}$/.test(d)) await loadDoc(d);
-    else gone();
-  } catch (e) { console.error(e); gone(e?.code === "permission-denied" ? null : "We couldn’t load this page. Check your connection and try again."); }
-})();
-</script>
+    // Lightbox for examples
+    const lb = document.getElementById('lightbox');
+    const lbImg = document.getElementById('lightboxImg');
+    document.querySelectorAll('#examples img').forEach(img=>{
+      img.addEventListener('click', ()=>{
+        lbImg.src = img.src;
+        lbImg.alt = img.alt;
+        lb.classList.add('open');
+      });
+    });
+    lb.addEventListener('click', ()=> lb.classList.remove('open'));
+
+    // Map (Additional Details)
+    function initRadiusMap(elId){
+      const el = document.getElementById(elId);
+      if(!el || !window.L) return;
+      const lat = parseFloat(el.dataset.lat);
+      const lng = parseFloat(el.dataset.lng);
+      const radius = parseFloat(el.dataset.radius || 80467); // ~50 miles
+      const map = L.map(el, {scrollWheelZoom:true}).setView([lat, lng], 10);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+      }).addTo(map);
+      const circle = L.circle([lat, lng], {
+        radius,
+        color:'#0A5CD8',
+        weight:2,
+        opacity:.9,
+        fillColor:'#0A5CD8',
+        fillOpacity:.08
+      }).addTo(map);
+      L.marker([lat, lng]).addTo(map).bindPopup('Central Gretna');
+      map.fitBounds(circle.getBounds(), {padding:[18,18]});
+      setTimeout(()=>map.invalidateSize(), 0);
+      window.addEventListener('resize', ()=>{
+        map.fitBounds(circle.getBounds(), {padding:[18,18]});
+      });
+    }
+    window.addEventListener('load', ()=>{
+      initRadiusMap('officeMap');
+      document.getElementById('year').textContent = new Date().getFullYear();
+    });
+  </script>
 </body>
 </html>
