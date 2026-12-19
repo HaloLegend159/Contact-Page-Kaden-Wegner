@@ -5,7 +5,7 @@ import { newReportFor, renderReport } from "./reports.js";
 
 const CHECKS = [["airspace", "Airspace checked / LAANC authorization"], ["weather", "Weather and wind checked"], ["confirmed", "Client confirmed date and time"], ["gear", "Batteries charged, cards cleared"], ["hazards", "Site hazards and obstacles reviewed"]];
 const STATUS = [["scheduled", "Scheduled"], ["completed", "Flown"], ["cancelled", "Cancelled"]];
-const PIPE = ["Scheduled", "Flown", "Report delivered", "Invoiced", "Paid"];
+const PIPE = ["Scheduled", "Flown", "Report delivered", "Final invoiced", "Paid"];
 let mode = localStorage.getItem("sg_jobs") || "upcoming", monthOff = 0, q = "";
 
 export const autoTitle = j => j.title?.trim() || `${j.service || "Inspection"}${(j.site || j.client?.name) ? " — " + ((j.site || "").split("\n")[0] || j.client.name) : ""}`;

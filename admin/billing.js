@@ -137,7 +137,7 @@ export function renderDoc(el, id, opts = {}) {
 
 function renderFlow() {
   const d = cur, s = statusOf(d), box = $("#flow"); if (!box) return;
-  const steps = d.type === "estimate" ? [["draft", "Draft"], ["sent", "Sent"], ["accepted", s === "declined" ? "Declined" : "Accepted"], ["invoiced", "Invoiced"]] : [["draft", "Draft"], ["sent", "Sent"], ["paid", "Paid"]];
+  const steps = d.type === "estimate" ? [["draft", "Draft"], ["sent", "Sent"], ["accepted", s === "declined" ? "Declined" : "Accepted"], ["invoiced", "Final invoiced"]] : [["draft", "Draft"], ["sent", "Sent"], ["paid", "Paid"]];
   const pos = d.type === "estimate" ? { draft: 0, sent: 1, accepted: 2, declined: 2, invoiced: 3 }[s] ?? 0 : { draft: 0, sent: 1, overdue: 1, partial: 1, paid: 2, void: 0 }[s] ?? 0;
   const done = d.type === "estimate" ? s === "invoiced" : s === "paid";
   const n = nextStep(d);
