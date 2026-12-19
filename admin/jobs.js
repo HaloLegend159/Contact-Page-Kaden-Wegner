@@ -1,5 +1,5 @@
 // SkyGuard admin — jobs. Each job is the hub for its schedule, report and billing.
-import { fb, SG, state, S, $, $$, upsert, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
 import { startDoc, renderDoc, nextHint } from "./billing.js";
 import { newReportFor, renderReport } from "./reports.js";
 
@@ -212,7 +212,8 @@ function overviewTab(box) {
      <label class="f">Expected length (hrs)<input data-j="duration" type="number" step="0.25" min="0" value="${esc(j.duration ?? 1)}"></label>
      <label class="f">Due date <small>(when the ${photosOnlyJob(j) ? "photos are" : "report is"} due to the client)</small>${v("dueDate", { type: "date" })}</label><span></span>
      <label class="f full">Property address${v("site", { ta: 1, ph: "123 Main St, Omaha, NE 68144" })}</label>
-     <label class="f full">Job name <small>(optional — made from the service and address)</small>${v("title", { ph: autoTitle({ ...j, title: "" }) })}</label></div></section>
+     <label class="f">Job name <small>(optional)</small>${v("title", { ph: autoTitle({ ...j, title: "" }) })}</label>
+     <label class="f">Job number <small>(EST/AINV/INV/RPT-<b>2026-501</b>)</small><input id="jobNoIn" value="${esc(jobNoLabel(j))}" placeholder="Given out with the first estimate"></label></div></section>
     <section class="card card-b"><h3 style="margin-bottom:10px">Pre-flight checklist</h3><div class="checklist">${CHECKS.map(([k, t]) => `<label class="chk"><input type="checkbox" data-chk="${k}" ${j.checklist?.[k] ? "checked" : ""}> ${t}</label>`).join("")}</div></section>
     <section class="card card-b"><label class="f">Notes <small>(private)</small>${v("notes", { ta: 1, rows: 4, ph: "Gate code, roof access, who to call on arrival…" })}</label></section>
    </div>
@@ -234,8 +235,11 @@ function overviewTab(box) {
     if (t.dataset.j) { const ks = t.dataset.j.split("."); let o = J; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = t.dataset.j === "duration" ? +t.value || 0 : t.value; if (t.dataset.j !== "title") { const ti = box.querySelector('[data-j="title"]'); if (ti) ti.placeholder = autoTitle({ ...J, title: "" }); } const st = $("#jState"); if (st) st.textContent = "Unsaved…"; saveJob(); }
     if (t.dataset.chk) { J.checklist = { ...J.checklist, [t.dataset.chk]: t.checked }; saveJob(); }
   };
-  box.onchange = e => {
+  box.onchange = async e => {
     const t = e.target;
+    if (t.id === "jobNoIn") {
+      if (t._busy) return; t._busy = true; try { await changeJobNo(t); } finally { t._busy = false; } return;
+    }
     if (t.dataset.j === "client.name") { const c = findClient(t.value); if (c) { for (const k of ["company", "phone", "email", "address"]) if (!J.client[k] && c[k]) { J.client[k] = c[k]; const f = box.querySelector(`[data-j="client.${k}"]`); if (f) f.value = c[k]; } saveJob(); } }
     if (t.dataset.j === "service" && t.value === "") { const n = prompt("Service name:"); if (n) { J.service = n; t.insertAdjacentHTML("afterbegin", `<option selected>${esc(n)}</option>`); saveJob(); } else t.value = J.service; }
     if (t.dataset.j === "dueDate") { const rp = repOf(J); if (rp) { rp.expectedDate = t.value; fb.merge("reports/" + rp.id, { expectedDate: t.value }).catch(() => {}); } }
@@ -243,11 +247,24 @@ function overviewTab(box) {
   };
 }
 
+async function changeJobNo(t) {
+  const cur = jobNoLabel(J), m = /^\s*(\d{4})\s*-\s*(\d+)\s*$/.exec(t.value);
+  if (!m) { toast("Use the format 2026-501"); t.value = cur; return; }
+  const label = `${+m[1]}-${+m[2]}`; if (label === cur) return;
+  const nd = state.docs.filter(d => d.jobId === J.id).length;
+  if (!await confirmBox(`Change this job to ${label}?`, nd ? `Its estimates, invoices and report will be renumbered to match (for example EST-${label}). If any were already sent, let the client know the number changed.` : "Its estimates, invoices and report will use this number.", "Change number")) { t.value = cur; return; }
+  try { const k = await renumberJob(J, +m[1], +m[2]); toast(k ? `Renumbered ${k} document${k > 1 ? "s" : ""} to ${label}` : `Job number set to ${label}`); drawJobHead(); }
+  catch (er) { t.value = cur; toast(er.message === "taken" ? `${label} is already used by “${er.job.title || "another job"}”` : "Couldn’t change it — check your connection"); }
+}
 function billingTab(box) {
   const s = jobState(J), docs = s.docs, est = docs.filter(d => d.type === "estimate"), invs = docs.filter(d => d.type === "invoice" && d.status !== "void");
-  const tot = r2(invs.reduce((a, d) => a + calc(d).total, 0)), paid = r2(invs.reduce((a, d) => a + calc(d).paid, 0)), estT = r2(est.reduce((a, d) => a + calc(d).total, 0));
+  // a final invoice already includes its advances, so count each dollar once: total minus advance credits
+  const billed = d => { const c = calc(d); return r2(c.total - c.adv); };
+  const sentI = invs.filter(d => statusOf(d) !== "draft"), draftI = invs.filter(d => statusOf(d) === "draft");
+  const tot = r2(sentI.reduce((a, d) => a + billed(d), 0)), drafted = r2(draftI.reduce((a, d) => a + billed(d), 0));
+  const paid = r2(invs.reduce((a, d) => a + calc(d).paid, 0)), estT = r2(est.reduce((a, d) => a + calc(d).total, 0));
   const acc = est.find(d => statusOf(d) === "accepted");
-  box.innerHTML = `<div class="kpis"><div class="card kpi"><small>Estimated</small><b>${money(estT)}</b><span>${est.length} estimate${est.length === 1 ? "" : "s"}</span></div><div class="card kpi"><small>Invoiced</small><b>${money(tot)}</b><span>${invs.length} invoice${invs.length === 1 ? "" : "s"}</span></div>
+  box.innerHTML = `<div class="kpis"><div class="card kpi"><small>Estimated</small><b>${money(estT)}</b><span>${est.length} estimate${est.length === 1 ? "" : "s"}</span></div><div class="card kpi"><small>Invoiced</small><b>${money(tot)}</b><span>${sentI.length} sent${drafted ? ` · ${money(drafted)} drafted` : ""}</span></div>
     <div class="card kpi"><small>Paid</small><b>${money(paid)}</b><span>payments recorded</span></div><div class="card kpi ${s.bal ? "" : ""}"><small>Balance</small><b>${money(s.bal)}</b><span>${s.bal ? "still owed" : invs.length ? "all paid" : "nothing billed yet"}</span></div></div>
    <section class="card"><div class="card-h"><h2>Estimates & invoices</h2>${acc ? `<a class="btn sm" href="#/jobs/${J.id}/billing/${esc(acc.id)}">Bill ${esc(acc.number)}</a>` : ""}<button class="btn sm" data-jact="est">${ico("plus")} New estimate</button><button class="btn sm pri" data-jact="inv">${ico("plus")} New invoice</button></div>
     ${docs.length ? `<table class="table"><tbody>${docs.map(d => { const st = statusOf(d), c = calc(d); return `<tr class="click" data-open="${esc(d.id)}"><td class="num">${esc(d.number)}<small>${esc(SG.docTitle(d))} · ${fmtD(d.issueDate)}</small></td><td class="next hide-s">${esc(nextHint(d))}</td><td><span class="pill ${st}">${LBL[st] || st}</span></td><td class="amt">${money(d.type === "invoice" && !["paid", "void"].includes(st) ? c.balance : c.total)}</td></tr>`; }).join("")}</tbody></table>`

@@ -12,6 +12,8 @@ export function normalizeDoc(d) {
   d.client = { ...blankClient(), ...(d.client || {}) }; d.project = { title: "", site: "", date: "", ref: "", ...(d.project || {}) };
   d.items = Array.isArray(d.items) && d.items.length ? d.items : [{ id: uid(), desc: "", detail: "", qty: 1, unit: "EA", rate: 0 }];
   if (d.type === "invoice") { if (!Array.isArray(d.payments)) d.payments = +d.paid > 0 ? [{ id: uid(), date: d.issueDate || today(), amount: r2(+d.paid), method: "Earlier payment", note: "" }] : []; d.paid = SG.payTotal(d); d.advances = d.advances || []; }
+  // advance credits follow their advance invoice (number and amount) unless you typed your own amount
+  if (d.type === "invoice") for (const a of d.advances || []) { const src = state.docs.find(x => x.id === a.id); if (!src) continue; a.number = src.number; if (!a.custom) a.amount = calc(src).total; }
   if (d.reqs == null) d.reqs = ""; if (d.payTerms == null) d.payTerms = d.type === "estimate" ? S().payTerms : "";
   return d;
 }
@@ -166,7 +168,8 @@ function renderTotals() {
 function renderPays() {
   const box = $("#paySec"); if (!box) return; const d = cur;
   box.innerHTML = `<div class="row" style="margin-bottom:10px"><h2 style="margin-right:auto">Payments</h2>${statusOf(d) !== "void" ? `<button class="btn sm" data-act="pay">${ico("plus")} Record payment</button>` : ""}</div>
-   <div style="display:flex;flex-direction:column;gap:6px">${(d.advances || []).map((a, i) => { const src = state.docs.find(x => x.id === a.id); return `<div class="pay"><span>Advance <b style="margin:0">${esc(a.number)}</b> credit</span>${src ? `<span class="pill ${statusOf(src)}">${LBL[statusOf(src)]}</span>` : ""}<b>−${money(+a.amount || 0)}</b><button data-advdel="${i}">Remove</button></div>`; }).join("")}
+   <div style="display:flex;flex-direction:column;gap:6px">${(d.advances || []).map((a, i) => { const src = state.docs.find(x => x.id === a.id); return `<div class="pay"><span>Less advance <b style="margin:0">${esc(a.number)}</b></span>${src ? `<span class="pill ${statusOf(src)}">${LBL[statusOf(src)]}</span>` : ""}<span class="spacer"></span>${a.custom && src ? `<button data-advreset="${i}" style="color:var(--accent)">Match ${esc(src.number)}</button>` : ""}<label style="display:flex;align-items:center;gap:4px;font-weight:700">−$<input class="in" type="number" step="0.01" min="0" data-adva="${i}" value="${r2(+a.amount || 0)}" style="width:110px;min-height:34px;text-align:right" aria-label="Credit amount"></label><button data-advdel="${i}">Remove</button></div>`; }).join("")}
+   ${(() => { const opts = advCandidates(d); return opts.length ? `<div class="row" style="margin-top:4px"><select class="in" id="advPick" style="width:auto;flex:1;min-height:36px">${opts.map(x => `<option value="${esc(x.id)}">${esc(x.number)} — ${money(calc(x).total)}</option>`).join("")}</select><button class="btn sm" data-act="advadd">${ico("plus")} Add advance credit</button></div>` : ""; })()}
    ${(d.payments || []).map((p, i) => `<div class="pay"><span>${fmtD(p.date)} · ${esc(p.method || "Payment")}${p.note ? ` <small class="sub">${esc(p.note)}</small>` : ""}</span><b>${money(+p.amount || 0)}</b><button data-paydel="${i}">Remove</button></div>`).join("")}
    ${!(d.payments || []).length && !(d.advances || []).length ? `<p class="mini" style="margin:0">No payments yet. When your client pays, record it here — the invoice marks itself paid when the balance hits zero.</p>` : ""}</div>`;
 }
@@ -185,6 +188,7 @@ function bind(el) {
     const t = e.target;
     if (t.dataset.f === "client.name") { const prev = findClient(t.value); if (prev) { let n = 0; ["company", "email", "phone", "address"].forEach(k => { if (!cur.client[k] && prev[k]) { cur.client[k] = prev[k]; const x = el.querySelector(`[data-f="client.${k}"]`); if (x) x.value = prev[k]; n++; } }); if (n) { toast("Filled in saved client details"); changed(); } } }
     if (t.id === "jobPick") { const j = state.jobs.find(x => x.id === t.value); cur.jobId = t.value; if (j && statusOf(cur) === "draft") cur.number = numberFor(cur); if (j) { if (!cur.client.name) { cur.client = { ...blankClient(), ...clone(j.client) }; } if (!cur.project.title) cur.project.title = j.title; if (!cur.project.site) cur.project.site = (j.site || "").replace(/\n/g, ", "); if (!cur.project.date) cur.project.date = j.date; renderDoc(curEl, cur.id, curOpts); } changed(); }
+    if (t.dataset.adva != null) { const a = cur.advances[+t.dataset.adva]; a.amount = r2(Math.max(0, +t.value || 0)); a.custom = true; afterPayChange(); return; }
     if (t.id === "kindAdv") { cur.kind = t.checked ? "advance" : ""; { const nn = swapPrefix(cur.number, t.checked ? "AINV" : "INV"); if (nn !== cur.number) { cur.number = nn; const nf = el.querySelector('[data-f="number"]'); if (nf) nf.value = nn; } } if (t.checked && cur.terms === S().invTerms) cur.terms = S().advTerms; if (!t.checked && cur.terms === S().advTerms) cur.terms = S().invTerms; const tt = el.querySelector('[data-f="terms"]'); if (tt) tt.value = cur.terms; changed(true); }
   };
   el.onclick = async e => {
@@ -199,6 +203,7 @@ function bind(el) {
     const dq = e.target.closest("[data-due]"); if (dq) { cur.dueDate = addDays(cur.issueDate, +dq.dataset.due); el.querySelector('[data-f="dueDate"]').value = cur.dueDate; changed(true); return; }
     const pd = e.target.closest("[data-paydel]"); if (pd) { if (!await confirmBox("Remove this payment?", "", "Remove", true)) return; cur.payments.splice(+pd.dataset.paydel, 1); afterPayChange(); return; }
     const ad = e.target.closest("[data-advdel]"); if (ad) { cur.advances.splice(+ad.dataset.advdel, 1); afterPayChange(); return; }
+    const ar = e.target.closest("[data-advreset]"); if (ar) { const a = cur.advances[+ar.dataset.advreset], src = state.docs.find(x => x.id === a.id); delete a.custom; if (src) a.amount = calc(src).total; afterPayChange(); return; }
     if (e.target.closest("#dPdf")) return downloadPdf();
     const mb = e.target.closest("#dMore"); if (mb) return menu(mb, moreItems());
     const act = e.target.closest("[data-act]")?.dataset.act; if (act) doAct(act);
@@ -225,6 +230,7 @@ async function doAct(a) {
   if (a === "pay") return payModal();
   if (a === "convert") return convert();
   if (a === "advance") return advanceModal();
+  if (a === "advadd") { const src = state.docs.find(x => x.id === $("#advPick")?.value); if (src) { cur.advances = cur.advances || []; cur.advances.push({ id: src.id, number: src.number, amount: calc(src).total }); afterPayChange(); toast(`Credited ${src.number}`); } }
 }
 
 /* send */
@@ -315,6 +321,12 @@ function advanceModal() {
 async function duplicate() {
   await saveNow().catch(() => {}); const t = today(), d = { ...clone(cur), id: uid(), status: "draft", issueDate: t, dueDate: addDays(t, cur.type === "estimate" ? S().estDays : S().invDays), paid: 0, payments: cur.type === "invoice" ? [] : undefined, advances: cur.type === "invoice" ? [] : undefined, createdAt: Date.now() };
   delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.payLink = ""; d.number = numberFor(d, Object.values(pending)); pending[d.id] = d; cur = null; location.hash = docRoute(d); toast("Duplicated as " + d.number);
+}
+/* advance invoices on the same estimate or job that this invoice doesn't credit yet */
+function advCandidates(d) {
+  if (d.type !== "invoice" || d.kind === "advance") return [];
+  const have = new Set((d.advances || []).map(a => a.id));
+  return state.docs.filter(x => x.id !== d.id && x.type === "invoice" && x.kind === "advance" && x.status !== "void" && !have.has(x.id) && ((d.estId && x.estId === d.estId) || (d.jobId && x.jobId === d.jobId)));
 }
 /* undo what a document did to others when it's deleted or voided */
 async function rollBack(d) {

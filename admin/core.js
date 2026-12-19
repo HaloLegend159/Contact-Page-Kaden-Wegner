@@ -139,18 +139,30 @@ export function nextJobNo(year = new Date().getFullYear()) {
   return max + 1;
 }
 /* the job's number — given out the first time something is billed or reported on it */
+/* the number already printed on this job's documents wins over anything stored on the job */
+function usedNo(job) { const m = [...state.docs.filter(d => d.jobId === job.id), ...state.reports.filter(r => r.jobId === job.id)].map(x => NUMRE.exec(x.number || "")).find(Boolean); return m ? { year: +m[2], n: +m[3] } : null; }
+export function jobNoOf(job) { const live = state.jobs.find(j => j.id === job?.id) || job; return job ? usedNo(job) || (live?.billNo?.n ? live.billNo : null) : null; }
 export function jobNo(job) {
-  const y = new Date().getFullYear();
-  if (job.billNo?.n) return job.billNo;
-  const live = state.jobs.find(j => j.id === job.id);
-  if (live?.billNo?.n) { job.billNo = live.billNo; return job.billNo; }
-  // a number already used on this job's documents or report wins, so the job never gets two
-  const used = [...state.docs.filter(d => d.jobId === job.id), ...state.reports.filter(r => r.jobId === job.id)].map(x => NUMRE.exec(x.number || "")).find(Boolean);
-  job.billNo = used ? { year: +used[2], n: +used[3] } : { year: y, n: nextJobNo(y) };
+  const y = new Date().getFullYear(), live = state.jobs.find(j => j.id === job.id), used = usedNo(job);
+  const have = used || (live?.billNo?.n ? live.billNo : null) || (job.billNo?.n ? job.billNo : null);
+  if (have) { job.billNo = have; if (live && (live.billNo?.n !== have.n || live.billNo?.year !== have.year)) { live.billNo = have; fb.merge("jobs/" + job.id, { billNo: have }).catch(() => {}); } return have; }
+  job.billNo = { year: y, n: nextJobNo(y) };
   if (live) { live.billNo = job.billNo; fb.merge("jobs/" + job.id, { billNo: job.billNo }).catch(() => {}); }
   return job.billNo;
 }
-export const jobNoLabel = j => j?.billNo?.n ? `${j.billNo.year}-${j.billNo.n}` : "";
+export const jobNoLabel = j => { const b = jobNoOf(j); return b ? `${b.year}-${b.n}` : ""; };
+/* give a job a different number and renumber its documents and report to match */
+export async function renumberJob(job, year, n) {
+  const clash = state.jobs.find(j => j.id !== job.id && (() => { const b = jobNoOf(j); return b && b.year === year && b.n === n; })());
+  if (clash) throw Object.assign(new Error("taken"), { job: clash });
+  const swap = num => String(num || "").replace(/^(EST|INV|AINV|RPT)-\d{4}-\d+/, (m, p) => `${p}-${year}-${n}`);
+  const docs = state.docs.filter(d => d.jobId === job.id && NUMRE.test(d.number || "")), reps = state.reports.filter(r => r.jobId === job.id && NUMRE.test(r.number || ""));
+  for (const d of docs) { d.number = swap(d.number); (d.advances || []).forEach(a => a.number = swap(a.number)); if (d.fromEstimate) d.fromEstimate = swap(d.fromEstimate); d.updatedAt = Date.now(); await fb.put("docs/" + d.id, d); if (d.shareToken) await publishDoc(d).catch(() => {}); }
+  for (const r of reps) { r.number = swap(r.number); await fb.merge("reports/" + r.id, { number: r.number }); }
+  const live = state.jobs.find(j => j.id === job.id); job.billNo = { year, n }; if (live) live.billNo = job.billNo;
+  await fb.merge("jobs/" + job.id, { billNo: job.billNo });
+  return docs.length + reps.length;
+}
 /* a number for a document: same job → same number; a second doc of the same kind gets -2, -3… */
 export function numberFor(d, others = [], from) {
   const pfx = docPrefix(d); let year, n;
