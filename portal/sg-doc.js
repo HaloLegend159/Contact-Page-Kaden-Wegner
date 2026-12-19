@@ -99,7 +99,7 @@ const statusOf=d=>{
  if(d.type==='invoice'&&d.status!=='void'&&d.status!=='draft'){const c=calc(d);if(c.balance<=0.004&&(c.paid>0||c.adv>0))return 'paid';
   if(d.dueDate&&d.dueDate<today()&&c.balance>0)return 'overdue';if(c.paid>0)return 'partial'}
  return d.status||'draft'};
-const LBL={draft:'Draft',sent:'Sent',accepted:'Accepted',declined:'Declined',invoiced:'Invoiced',paid:'Paid',void:'Void',overdue:'Overdue',partial:'Partly paid'};
+const LBL={draft:'Draft',sent:'Sent',accepted:'Accepted',declined:'Declined',invoiced:'Final invoiced',paid:'Paid',void:'Void',overdue:'Overdue',partial:'Partly paid'};
 
 /* ---- fonts ---- */
 const FONTS={J4:['400','SGJosefin','JosefinSans_400Regular.ttf'],J6:['700','SGJosefin','JosefinSans_700Bold.ttf'],
