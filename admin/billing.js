@@ -1,5 +1,5 @@
 // SkyGuard admin — estimates & invoices with a guided flow: draft → send → accept → invoice → paid.
-import { fb, SG, state, S, $, $$, upsert, repRoute, docRoute, numberFor, swapPrefix, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, finalsOf, repRoute, docRoute, numberFor, swapPrefix, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
 
 const NUMF = ["discount", "taxRate", "depositPct"];
 const METHODS = ["Check", "Cash", "Card", "Bank transfer / ACH", "Zelle", "Venmo", "Other"];
@@ -39,6 +39,8 @@ function nextStep(d) {
   if (d.type === "estimate") {
     if (s === "draft") return { msg: "When it looks right, send it to your client.", hint: "Ready to send", pri: ["Send to client", "send"] };
     if (s === "sent") return { msg: `Sent ${fmtD(d.sentAt ? new Date(d.sentAt).toISOString().slice(0, 10) : d.issueDate)} — waiting on your client’s answer${d.dueDate ? `. Valid until ${fmtD(d.dueDate)}` : ""}.`, hint: "Waiting on client", pri: ["Client accepted", "accept"], sec: [["Client declined", "decline"], ["Send again", "send"]] };
+    const draftFinal = finalsOf(d).find(x => x.status === "draft");
+    if (s === "accepted" && draftFinal) return { msg: `Final invoice ${draftFinal.number} is drafted. The estimate stays Accepted until you send it.`, hint: "Final invoice drafted", links: [draftFinal], sec: [["Bill an advance", "advance"]] };
     if (s === "accepted") return { msg: "Accepted. Bill an advance now if you need one, and create the final invoice when the job is done.", hint: "Ready to invoice", pri: ["Create final invoice", "convert"], sec: [["Bill an advance", "advance"]] };
     if (s === "declined") return { msg: "Your client declined this estimate.", hint: "Declined", sec: [["Reopen", "reopen"]] };
     if (s === "invoiced") return { msg: kids.length ? `Invoiced as ${kids.map(k => k.number).join(", ")}.` : "Invoiced.", hint: kids.map(k => k.number).join(", "), links: kids };
@@ -274,12 +276,13 @@ let making = false; // stops a double-click from creating two documents
 async function convert() {
   if (making) return;
   if (!hasContent(cur)) return toast("Add line items first");
+  const already = finalsOf(cur).find(x => x.status === "draft"); if (already) { location.hash = docRoute(already); return toast(`${already.number} is already drafted`); }
   making = true; setTimeout(() => making = false, 1500);
   const est = cur, t = today(), advs = advancesFor(est.id);
   const inv = { ...clone(est), id: uid(), type: "invoice", status: "draft", issueDate: t, dueDate: addDays(t, S().invDays), paid: 0, payments: [], depositPct: 0, terms: S().invTerms, reqs: "", payTerms: "", notes: "",
     fromEstimate: est.number, estId: est.id, kind: "", advances: advs.map(a => ({ id: a.id, number: a.number, amount: calc(a).total })), createdAt: Date.now(), internal: [est.internal, `From estimate ${est.number}.`].filter(Boolean).join("\n") };
   delete inv._numLocked; delete inv.shareToken; delete inv.sentAt; inv.payLink = ""; inv.number = numberFor(inv, [], est);
-  est.status = "invoiced";
+  if (est.status === "draft" || est.status === "sent") est.status = "accepted";
   try { await saveNow(); await fb.put("docs/" + inv.id, inv); upsert("docs", inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); location.hash = docRoute(inv); }
   catch (e) { toast("Couldn’t create the invoice — check your connection"); }
 }

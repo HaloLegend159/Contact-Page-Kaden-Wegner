@@ -2,7 +2,15 @@
 import * as fb from "../portal/fb.js";
 export { fb };
 export const SG = window.SG;
-export const { esc, money, r2, today, addDays, fmtD, fmtLong, mdy, uid, token, clone, calc, statusOf, LBL } = SG;
+export const { esc, money, r2, today, addDays, fmtD, fmtLong, mdy, uid, token, clone, calc, LBL } = SG;
+/* an estimate only counts as "Final invoiced" once a final invoice made from it has been sent —
+   a drafted final invoice or an advance invoice never changes it */
+export const finalsOf = est => state.docs.filter(x => x.estId === est.id && x.type === "invoice" && x.kind !== "advance" && x.status !== "void");
+export function statusOf(d) {
+  const s = SG.statusOf(d);
+  if (d?.type !== "estimate" || !["accepted", "invoiced"].includes(s)) return s;
+  return finalsOf(d).some(x => x.status !== "draft") ? "invoiced" : "accepted";
+}
 
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -164,7 +172,7 @@ export function publicDoc(d) {
   x.client = { name: d.client?.name || "", company: d.client?.company || "", address: d.client?.address || "" };
   x.project = { ref: d.project?.ref || "", title: d.project?.title || "", site: d.project?.site || "" };
   x.payments = (d.payments || []).map(p => ({ date: p.date, amount: p.amount }));
-  x.payLink = SG.payLinkOf(d);
+  x.payLink = SG.payLinkOf(d); x.status = statusOf(d);
   return x;
 }
 export async function publishDoc(d) {
