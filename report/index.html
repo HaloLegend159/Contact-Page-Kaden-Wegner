@@ -396,7 +396,7 @@ async function loadOrder(t) {
   await SG.setSettings({ ...SG.DEFAULTS, ...(o.settings || {}) }); setBiz(o.settings);
   const r = o.report, photosOnly = r?.photosOnly, from = "&from=" + encodeURIComponent(t);
   if (r?.published && r.token) { try { const pub = await getOne("public_reports/" + r.token); if (pub) { P = pub; photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: (/^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t), webUrl: (/^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m), origUrl: (/^(https?:|blob:|data:)/.test(p.o) ? p.o : pub.ub + p.o) })); byId = Object.fromEntries(photos.map(p => [p.id, p])); } } catch (e) { } }
-  const steps = ["Scheduled", "Flight complete", photosOnly ? "Photos delivered" : "Report delivered", "Invoiced", "Paid"];
+  const steps = ["Scheduled", "Flight complete", photosOnly ? "Photos delivered" : "Report delivered", "Final invoiced", "Paid"];
   const cur = o.steps.indexOf(false), G = gal();
   document.title = `My Order${o.number ? " #" + o.number : ""} · ${o.settings?.biz?.name || "SkyGuard"}`;
   const flight = o.date ? `${fmtLong(o.date)}${o.time ? " at " + new Date("2000-01-01T" + o.time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : ""}` : "";
