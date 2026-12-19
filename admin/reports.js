@@ -1,5 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
-import { fb, SG, state, S, $, $$, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
 
 const STAGES = SG.STAGES;
 export const CATS = ["Overview", "Front elevation", "Rear elevation", "Left elevation", "Right elevation", "Roof slopes", "Ridges & hips", "Valleys", "Flashing & penetrations", "Chimney", "Vents & pipe boots", "Gutters & downspouts", "Skylights", "Damage close-ups", "Siding & exterior", "Other"];
@@ -63,7 +63,7 @@ async function createReport(job) {
     stage: job?.status === "completed" ? 1 : 0, stageNote: "", stageLog: { 0: t, ...(job?.status === "completed" ? { 1: t } : {}) }, shared: false, published: false,
     condition: "", summary: "", recommendations: "", details: [{ k: "Roof type", v: "" }, { k: "Approximate roof age", v: "" }, { k: "Stories", v: "" }, { k: "Weather at time of flight", v: "" }, { k: "Remote pilot", v: S().pilot || "" }, { k: "Aircraft", v: S().aircraft || "" }],
     sections: scopeSections(sc.key), disclaimer: SG.scopeDisclaimer(sc), findings: [], files: [], links: [], docIds: job ? state.docs.filter(d => d.jobId === job.id).map(d => d.id) : [], coverPhotoId: "", photoCount: 0, coverThumb: "", createdAt: Date.now(), updatedAt: Date.now() };
-  try { await fb.put("reports/" + r.id, r); state.reports.push(r); location.hash = repRoute(r); } catch (e) { toast("Couldn’t create the report — check your connection"); }
+  try { await fb.put("reports/" + r.id, r); upsert("reports", r); location.hash = repRoute(r); } catch (e) { toast("Couldn’t create the report — check your connection"); }
 }
 
 /* ---------- upload queue (kept while you move between tabs) ---------- */
@@ -476,7 +476,7 @@ function pdfModal() {
 /* ---------- more ---------- */
 async function duplicateRep() {
   const R = ctx.R, n = { ...clone(R), id: uid(), jobId: "", token: token(), number: `RPT-${new Date().getFullYear()}-${nextJobNo()}`, title: R.title + " (copy)", stage: 0, stageLog: { 0: today() }, shared: false, published: false, findings: (R.findings || []).map(f => ({ ...f, id: uid(), photoIds: [] })), sections: (R.sections || []).map(x => { const c = clone(x); c.id = uid(); if (c.items) c.items.forEach(i => i.photoId = ""); if (c.markers) c.markers.forEach(m => m.photoId = ""); c.mainId = ""; if (c.pairs) c.pairs.forEach(p => { p.a = ""; p.b = ""; }); return c; }), files: [], coverPhotoId: "", photoCount: 0, coverThumb: "", publishedAt: 0, deliveredDate: "", createdAt: Date.now(), updatedAt: Date.now() };
-  await fb.put("reports/" + n.id, n); state.reports.push(n); location.hash = repRoute(n); toast("Copied — photos aren’t copied");
+  await fb.put("reports/" + n.id, n); upsert("reports", n); location.hash = repRoute(n); toast("Copied — photos aren’t copied");
 }
 async function deleteRep() {
   const R = ctx.R; if (!await confirmBox("Delete this report?", `Deletes “${R.title}”, its ${ctx.photos.length} photos, files and client link. This can’t be undone.`, "Delete report", true)) return;

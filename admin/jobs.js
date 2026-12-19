@@ -1,5 +1,5 @@
 // SkyGuard admin — jobs. Each job is the hub for its schedule, report and billing.
-import { fb, SG, state, S, $, $$, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
 import { startDoc, renderDoc, nextHint } from "./billing.js";
 import { newReportFor, renderReport } from "./reports.js";
 
@@ -17,7 +17,7 @@ const docsOf = j => state.docs.filter(d => d.jobId === j.id).sort((a, b) => (a.i
 /* where a job stands, and what to do next */
 export function jobState(j) {
   const rep = repOf(j), docs = docsOf(j), invs = docs.filter(d => d.type === "invoice" && d.status !== "void"), ests = docs.filter(d => d.type === "estimate");
-  const sent = invs.filter(d => statusOf(d) !== "draft"), unpaid = invs.filter(d => ["sent", "partial", "overdue"].includes(statusOf(d)));
+  const sent = invs.filter(d => d.kind !== "advance" && statusOf(d) !== "draft"), unpaid = invs.filter(d => ["sent", "partial", "overdue"].includes(statusOf(d)));
   const done = [!!j.date, j.status === "completed" || (rep?.stage || 0) >= 1, (rep?.stage || 0) >= 5, sent.length > 0, invs.length > 0 && invs.every(d => statusOf(d) === "paid")];
   const step = done.indexOf(false), bal = r2(unpaid.reduce((s, d) => s + calc(d).balance, 0));
   let next;
@@ -95,7 +95,7 @@ export function newJob(date, prefill = {}) {
         Object.assign(j, { site, service: $("#nj_v", ov).value, date: $("#nj_d", ov).value, time: $("#nj_d", ov).value ? $("#nj_t", ov).value : "" });
         j.client = { ...j.client, name, phone: $("#nj_p", ov).value.trim(), email: $("#nj_e", ov).value.trim() };
         j.title = autoTitle(j); j.updatedAt = Date.now();
-        try { await fb.put("jobs/" + j.id, j); state.jobs.push(clone(j)); close(); location.hash = "#/jobs/" + j.id; toast("Job created"); } catch (e) { toast("Couldn’t save — check your connection"); }
+        try { await fb.put("jobs/" + j.id, j); upsert("jobs", clone(j)); close(); location.hash = "#/jobs/" + j.id; toast("Job created"); } catch (e) { toast("Couldn’t save — check your connection"); }
       };
     } });
 }

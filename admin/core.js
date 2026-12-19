@@ -8,6 +8,8 @@ export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 export const state = { user: null, jobs: [], docs: [], reports: [], settings: null, ready: { jobs: false, docs: false, reports: false } };
 export const S = () => SG.S;
+/* add or replace by id — Firestore's live listener often delivers a new item before our own save call returns */
+export function upsert(key, item) { const arr = state[key], i = arr.findIndex(x => x.id === item.id); if (i < 0) arr.push(item); else arr[i] = item; return item; }
 
 /* ---------- icons ---------- */
 const P = {
@@ -217,7 +219,7 @@ export function orderSnapshot(job) {
   const pdf = rep?.published ? (rep.files || []).find(f => f.autoPdf) || (rep.files || []).find(f => f.type === "application/pdf") : null;
   return { v: 1, kind: "order", number: jobNoLabel(job), title: job.title || "", service: sc?.title || job.service || "", scope: sc ? { title: sc.title, summary: sc.summary, deliverables: sc.deliverables } : null,
     site: job.site || "", client: { name: job.client?.name || "", company: job.client?.company || "" }, date: job.date || "", time: job.time || "", dueDate: job.dueDate || "", cancelled: job.status === "cancelled",
-    steps: [!!job.date, flown, delivered, invs.length > 0, paid],
+    steps: [!!job.date, flown, delivered, invs.some(d => d.kind !== "advance"), paid],
     report: rep ? { stage: rs, stageNote: rep.stageNote || "", expectedDate: rep.expectedDate || job.dueDate || "", photoCount: rep.photoCount || 0, published: !!rep.published, shared: !!rep.shared, token: rep.shared ? rep.token : "", pdfUrl: pdf?.url || "", photosOnly: sc ? !sc.report : false } : null,
     docs: docs.map(d => { const c = calc(d); return { token: d.shareToken || "", type: d.type, kind: d.kind || "", number: d.number, issueDate: d.issueDate, dueDate: d.dueDate, total: c.total, balance: c.balance, status: statusOf(d), payLink: d.type === "invoice" ? SG.payLinkOf(d) : "" }; }),
     settings: publicSettings(), updatedAt: Date.now() };

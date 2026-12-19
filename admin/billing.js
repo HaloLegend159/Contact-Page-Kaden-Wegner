@@ -1,5 +1,5 @@
 // SkyGuard admin — estimates & invoices with a guided flow: draft → send → accept → invoice → paid.
-import { fb, SG, state, S, $, $$, repRoute, docRoute, numberFor, swapPrefix, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, repRoute, docRoute, numberFor, swapPrefix, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
 
 const NUMF = ["discount", "taxRate", "depositPct"];
 const METHODS = ["Check", "Cash", "Card", "Bank transfer / ACH", "Zelle", "Venmo", "Other"];
@@ -80,7 +80,7 @@ const setSave = t => { const s = $("#dState"); if (s) s.textContent = t; };
 const saveNow = async () => {
   saveSoon.cancel(); if (!cur || !hasContent(cur)) return; dirty = false;
   cur.updatedAt = Date.now(); const d = clone(cur); delete d._numLocked; d.paid = SG.payTotal(d);
-  try { setSave("Saving…"); await fb.put("docs/" + d.id, d); delete pending[d.id]; if (!isSaved(d)) state.docs.push(d); else state.docs[state.docs.findIndex(x => x.id === d.id)] = d;
+  try { setSave("Saving…"); await fb.put("docs/" + d.id, d); delete pending[d.id]; upsert("docs", d);
     cur._numLocked = true; setSave("Saved"); if (d.shareToken) shareSoon(); }
   catch (e) { dirty = true; setSave("Not saved — check your connection"); throw e; }
 };
@@ -213,7 +213,8 @@ function moreItems() {
     ...(d.shareToken ? ["hr", { label: "Turn off client link", fn: async () => { await unpublishDoc(cur); changed(true); toast("Client link turned off"); } }] : []),
     "hr", { label: "Delete…", danger: true, fn: del }];
 }
-async function setStatus(s) { cur.status = s; if (s === "sent" && !cur.sentAt) cur.sentAt = Date.now(); try { await saveNow(); } catch (e) { } renderFlow(); renderSheet(); }
+async function setStatus(s) { if (s === "void" && cur.status !== "void") { const was = cur.status; cur.status = "void"; await rollBack(cur).catch(() => {}); cur.status = was; }
+  cur.status = s; if (s === "sent" && !cur.sentAt) cur.sentAt = Date.now(); try { await saveNow(); } catch (e) { } renderFlow(); renderSheet(); }
 async function doAct(a) {
   if (a === "send") return sendModal();
   if (a === "accept") { await setStatus("accepted"); toast("Marked accepted — create the invoice when the job is done"); }
@@ -279,7 +280,7 @@ async function convert() {
     fromEstimate: est.number, estId: est.id, kind: "", advances: advs.map(a => ({ id: a.id, number: a.number, amount: calc(a).total })), createdAt: Date.now(), internal: [est.internal, `From estimate ${est.number}.`].filter(Boolean).join("\n") };
   delete inv._numLocked; delete inv.shareToken; delete inv.sentAt; inv.payLink = ""; inv.number = numberFor(inv, [], est);
   est.status = "invoiced";
-  try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); location.hash = docRoute(inv); }
+  try { await saveNow(); await fb.put("docs/" + inv.id, inv); upsert("docs", inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); location.hash = docRoute(inv); }
   catch (e) { toast("Couldn’t create the invoice — check your connection"); }
 }
 function advanceModal() {
@@ -304,7 +305,7 @@ function advanceModal() {
         making = true; e.currentTarget.disabled = true; setTimeout(() => making = false, 1500);
         inv.number = numberFor(inv, [], est);
         if (est.status === "draft" || est.status === "sent") est.status = "accepted";
-        close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); state.docs.push(inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); location.hash = docRoute(inv); } catch (e) { toast("Couldn’t create it — check your connection"); }
+        close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); upsert("docs", inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); location.hash = docRoute(inv); } catch (e) { toast("Couldn’t create it — check your connection"); }
       };
     } });
 }
@@ -312,10 +313,24 @@ async function duplicate() {
   await saveNow().catch(() => {}); const t = today(), d = { ...clone(cur), id: uid(), status: "draft", issueDate: t, dueDate: addDays(t, cur.type === "estimate" ? S().estDays : S().invDays), paid: 0, payments: cur.type === "invoice" ? [] : undefined, advances: cur.type === "invoice" ? [] : undefined, createdAt: Date.now() };
   delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.payLink = ""; d.number = numberFor(d, Object.values(pending)); pending[d.id] = d; cur = null; location.hash = docRoute(d); toast("Duplicated as " + d.number);
 }
+/* undo what a document did to others when it's deleted or voided */
+async function rollBack(d) {
+  const ch = [];
+  if (d.type === "invoice" && d.kind !== "advance" && d.estId) {
+    const est = state.docs.find(x => x.id === d.estId);
+    const others = state.docs.some(x => x.id !== d.id && x.estId === d.estId && x.type === "invoice" && x.kind !== "advance" && x.status !== "void");
+    if (est && est.status === "invoiced" && !others) { est.status = "accepted"; ch.push(est); }
+  }
+  if (d.type === "invoice" && d.kind === "advance")
+    for (const x of state.docs) if ((x.advances || []).some(a => a.id === d.id)) { x.advances = x.advances.filter(a => a.id !== d.id); ch.push(x); }
+  for (const x of ch) { x.updatedAt = Date.now(); await fb.put("docs/" + x.id, x); if (x.shareToken) publishDoc(x).catch(() => {}); }
+  return ch;
+}
 async function del() {
   if (!await confirmBox(`Delete ${cur.number}?`, "This removes it from your documents. If it was shared, the client link stops working. This can’t be undone.", "Delete", true)) return;
   saveSoon.cancel(); const d = cur;
-  try { if (d.shareToken) await unpublishDoc(d); if (isSaved(d)) await fb.remove("docs/" + d.id); delete pending[d.id]; state.docs = state.docs.filter(x => x.id !== d.id); cur = null; window._leave = null; location.hash = curOpts.home || "#/billing"; toast(d.number + " deleted"); }
+  try { if (d.shareToken) await unpublishDoc(d); if (isSaved(d)) await fb.remove("docs/" + d.id); delete pending[d.id]; state.docs = state.docs.filter(x => x.id !== d.id);
+    const ch = await rollBack(d); if (ch.some(x => x.type === "estimate")) setTimeout(() => toast(`${ch.find(x => x.type === "estimate").number} is back to Accepted`), 1600); cur = null; window._leave = null; location.hash = curOpts.home || "#/billing"; toast(d.number + " deleted"); }
   catch (e) { toast("Couldn’t delete — check your connection"); }
 }
 async function downloadPdf() {
