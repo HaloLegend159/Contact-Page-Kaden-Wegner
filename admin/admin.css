@@ -391,3 +391,27 @@ a.ev{text-decoration:none;display:block}
 @media (hover:none){.ph .mv{opacity:1}}
 .dragcount{position:fixed;top:-100px;left:0;background:var(--accent);color:#fff;font-weight:700;padding:8px 12px;border-radius:10px;font-size:14px}
 .posin{width:64px;font:inherit;font-size:inherit;font-weight:700;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:inherit}
+.nstyles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-top:6px}
+.nstyle{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.nstyle:has(input:checked){border-color:var(--accent);background:rgba(11,99,206,.05)}
+.nstyle input{margin-top:3px;flex:none}
+.nstyle span{display:flex;flex-direction:column;gap:3px;font-size:14px}
+.nstyle code{font-size:12px;background:rgba(127,127,127,.1);padding:2px 6px;border-radius:6px;width:fit-content}
+.nstyle small{color:var(--mute);font-size:12px}
+.nprev{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:6px}
+.nprev table{width:100%;border-collapse:collapse;font-size:13px}
+.nprev td{padding:3px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.nprev td:nth-child(2){color:var(--mute);width:20px}
+.nprev tr.same{opacity:.45}
+.ph.is-hid img{opacity:.38;filter:grayscale(.6)}
+.eyeb{position:absolute;right:6px;bottom:36px;display:flex;align-items:center;gap:6px;height:28px;min-width:28px;padding:0 6px;border:0;border-radius:14px;background:rgba(14,42,71,.82);color:#fff;font-size:12px;font-weight:700;cursor:pointer;opacity:0;transition:opacity .12s}
+.eyeb svg{width:16px;height:16px}
+.ph:hover .eyeb,.eyeb:focus,.eyeb.on{opacity:1}
+.eyeb.on{background:#b42318;padding:0 10px}
+.eyeb.on:hover{background:var(--accent)}
+.eyeb:not(.on):hover{background:#b42318}
+@media (hover:none){.eyeb{opacity:1}}
+.hidnote{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;margin:0 0 12px;border-radius:10px;background:#fdf0ef;border:1px solid #f3c7c2;color:#7a1d14;font-size:14px}
+.hidnote svg{width:18px;height:18px;flex:none}
+.hidnote span{flex:1;min-width:180px}
+.ph .sel,.ph .tags,.ph .eyeb,.ph .mv{z-index:2}
