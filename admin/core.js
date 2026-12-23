@@ -244,7 +244,7 @@ export function buildPublicReport(rep, photos) {
     disclaimer: rep.disclaimer ?? S().reportDisclaimer, deliveredDate: rep.deliveredDate || "",
     docs: (rep.docIds || []).map(id => state.docs.find(d => d.id === id)).filter(d => d && d.shareToken).map(d => { const c = calc(d); return { token: d.shareToken, type: d.type, kind: d.kind || "", number: d.number, total: c.total, balance: c.balance, status: statusOf(d) }; }),
   });
-  if (!rep.published) for (const k of ["condition", "summary", "recommendations", "findings", "files", "links", "docs"]) pub[k] = Array.isArray(pub[k]) ? [] : "";
+  if (!rep.published) { for (const k of ["condition", "summary", "recommendations", "findings", "links", "docs"]) pub[k] = Array.isArray(pub[k]) ? [] : ""; pub.files = pub.files.filter(f => f.main || f.rp); } // report PDFs still go out with the photos
   return pub;
 }
 export async function publishReport(rep, photos) {
