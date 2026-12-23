@@ -293,7 +293,7 @@ async function loadReport(t) {
   const pub = await getOne("public_reports/" + t);
   if (!pub) return gone();
   P = pub; await SG.setSettings({ ...SG.DEFAULTS, ...(pub.settings || {}) }); setBiz(pub.settings);
-  photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: full(p.t), webUrl: full(p.m), origUrl: full(p.o) }));
+  photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, d: p.d, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: full(p.t), webUrl: full(p.m), origUrl: full(p.o) }));
   byId = Object.fromEntries(photos.map(p => [p.id, p]));
   document.title = `${pub.title || "Inspection Report"}${pub.site ? " — " + pub.site.split("\n")[0] : ""} · SkyGUARD`;
   if (pub.locked) return drawLocked();
@@ -485,30 +485,50 @@ async function makePdf() {
   try { const shape = { ...P, photos: photos.map(p => ({ ...p })) };
     const blob = await SG.buildReportPDF(shape, { appendix: !(P.sections || []).length && gal().length <= 300, galleryUrl: `${location.origin}${location.pathname}?r=${encodeURIComponent(qs.get("r"))}&view=photos` }, (f, t) => bz.set(f, t)); if (bz.cancelled) return;
     SG.saveBlob(`${(P.title || "Inspection Report")}${P.site ? " - " + P.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf", blob); bz.done(`Done — ${fmtSize(blob.size)}. Check your downloads.`);
-  } catch (e) { console.error(e); bz.done("Sorry — the PDF couldn’t be built on this device. Please contact us and we’ll send it."); }
+  } catch (e) { console.error(e); bz.done("The PDF couldn’t be built on this device — try again on a computer, or use the Download buttons for the photos."); }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function grab(url) { // retries a dropped connection; a blocked (CORS) request fails fast so we can switch to one-by-one saving
+  let last; for (let t = 0; t < 3; t++) { try { const r = await fetch(url, { mode: "cors", credentials: "omit" }); if (r.ok) return await r.blob(); last = new Error("HTTP " + r.status); if (r.status === 403 || r.status === 404) break; }
+    catch (e) { last = e; e.blocked = true; if (t >= 1) break; } await sleep(600 * (t + 1)); } throw last;
+}
+/* plan B: save each photo as its own file (the server sends them as downloads, so no bundling is needed) */
+async function saveOneByOne(list, bz) {
+  const ok = list.filter(p => p.d && p.origUrl); if (!ok.length) return false;
+  bz.set(0, `Saving ${ok.length} photo${ok.length === 1 ? "" : "s"} one at a time… if your browser asks, choose “Allow” for multiple downloads.`);
+  for (let i = 0; i < ok.length; i++) { if (bz.cancelled) return true;
+    const f = document.createElement("iframe"); f.style.display = "none"; f.src = ok[i].origUrl; document.body.appendChild(f); setTimeout(() => f.remove(), 60000);
+    bz.set((i + 1) / ok.length, `Saved ${i + 1} of ${ok.length}${ok.length < list.length ? ` (${list.length - ok.length} need the full-screen Save button)` : ""} — if your browser asks, choose “Allow”.`); await sleep(i < 3 ? 900 : 650); }
+  bz.done(`Done — ${ok.length} photo${ok.length === 1 ? "" : "s"} saved to your downloads${ok.length < list.length ? `. ${list.length - ok.length} more can be saved from their full-screen view` : ""}.`); return true;
 }
 async function zipAll(only, label) {
-  if (!window.JSZip) return alert("The download tool is still loading — try again in a moment.");
-  const G = only || gal(), total = G.reduce((s, p) => s + (p.size || 0), 0), LIMIT = 450e6;
+  const G = only || gal(); if (!G.length) return;
+  const title = only ? `Downloading ${G.length} photo${G.length === 1 ? "" : "s"}${label ? " · " + label : ""}` : `Downloading all ${G.length} photos`;
+  if (!window.JSZip) { const bz = busy(title); bz.set(0, "Getting the download tool…"); for (let t = 0; t < 20 && !window.JSZip; t++) await sleep(300); if (!window.JSZip) { if (!(await saveOneByOne(G, bz))) bz.done("The download tool didn’t load — check your connection and try again, or save photos from their full-screen view."); return; } bz.close(); }
+  const total = G.reduce((s, p) => s + (p.size || 0), 0) || 1, LIMIT = 450e6;
   const parts = []; let curP = [], sz = 0; for (const p of G) { if (curP.length && sz + (p.size || 0) > LIMIT) { parts.push(curP); curP = []; sz = 0; } curP.push(p); sz += p.size || 0; } if (curP.length) parts.push(curP);
-  const bz = busy(parts.length > 1 ? `Downloading ${G.length} photos in ${parts.length} parts` : only ? `Downloading ${G.length} photo${G.length === 1 ? "" : "s"}${label ? " · " + label : ""}` : "Downloading all photos");
+  const bz = busy(parts.length > 1 ? `${title} in ${parts.length} parts` : title);
   const base = `${(P.site || P.title || "SkyGuard photos").split("\n")[0]}${label ? " - " + label : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 120);
-  let doneBytes = 0;
+  let doneBytes = 0, blocked = false;
+  try { await grab(G[0].origUrl).then(b => { G[0]._b = b; }); }
+  catch (e) { blocked = !!e.blocked; console.warn("zip probe", e); if (await saveOneByOne(G, bz)) return; bz.done(blocked ? "This browser blocked the bundled download. Open any photo full screen and use Save original — or try again from another browser." : "The photos couldn’t be reached — check your connection and try again."); return; }
   try {
     for (let k = 0; k < parts.length; k++) {
-      const zip = new JSZip(), names = new Set();
+      const zip = new JSZip(), names = new Set(), miss = [];
       let idx = 0; const work = async () => { while (idx < parts[k].length) { if (bz.cancelled) return; const p = parts[k][idx++];
-        const r = await fetch(p.origUrl, { mode: "cors" }); if (!r.ok) throw new Error("fetch"); const b = await r.blob();
-        let nm = `${String(p.n).padStart(3, "0")} ${(p.name || "photo.jpg")}`.replace(/[\\/:*?"<>|]/g, "_"); while (names.has(nm)) nm = "_" + nm; names.add(nm);
+        let b = p._b; delete p._b; if (!b) { try { b = await grab(p.origUrl || p.webUrl); } catch (e) { miss.push(p); continue; } }
+        let nm = `${p.name || `photo ${String(p.n).padStart(3, "0")}.jpg`}`.replace(/[\\/:*?"<>|]/g, "_"); const dot = nm.lastIndexOf("."); let c = 2; while (names.has(nm.toLowerCase())) nm = dot > 0 ? `${nm.slice(0, dot)} (${c++})${nm.slice(dot)}` : `${nm} (${c++})`; names.add(nm.toLowerCase());
         zip.file((p.category && p.category !== "General" ? p.category.split(CSEP).map(x => x.replace(/[\\/:*?"<>|]/g, "_").trim()).join("/") + "/" : "") + nm, b); doneBytes += p.size || b.size;
         bz.set(doneBytes / total * .9, `Downloaded ${fmtSize(doneBytes)} of ${fmtSize(total)}`); } };
       await Promise.all([work(), work(), work(), work()]); if (bz.cancelled) return;
+      if (miss.length) zip.file("Photos that didn't download.txt", `These ${miss.length} photos couldn't be fetched — open them on the photo page to save them:\n\n` + miss.map(p => `#${p.n} ${p.name || ""}`).join("\n"));
       bz.set(doneBytes / total * .9, parts.length > 1 ? `Packing part ${k + 1} of ${parts.length}…` : "Packing ZIP…");
       const blob = await zip.generateAsync({ type: "blob", compression: "STORE" });
       SG.saveBlob(`${base}${parts.length > 1 ? ` part ${k + 1} of ${parts.length}` : ""}.zip`, blob);
+      if (parts.length > 1 && k < parts.length - 1) await sleep(1200);
     }
-    bz.set(1); bz.done("Done — check your downloads.");
-  } catch (e) { console.error(e); bz.done("Sorry — the photos couldn’t be bundled on this device. You can still save any photo from its full-screen view, or contact us for a download link."); }
+    bz.set(1); bz.done(parts.length > 1 ? `Done — ${parts.length} ZIP files are in your downloads.` : "Done — check your downloads.");
+  } catch (e) { console.error(e); if (!(await saveOneByOne(G, bz))) bz.done("The ZIP couldn’t be finished on this device (it may be low on memory). Try downloading one group at a time, or save photos from their full-screen view."); }
 }
 
 /* ============ LOCKED (pay to unlock) ============ */
@@ -549,7 +569,7 @@ async function loadOrder(t) {
   const o = await getOne("public_orders/" + t); if (!o) return gone();
   await SG.setSettings({ ...SG.DEFAULTS, ...(o.settings || {}) }); setBiz(o.settings);
   const r = o.report, photosOnly = r?.photosOnly, from = "&from=" + encodeURIComponent(t);
-  if ((r?.published || r?.photosShared) && r.token) { try { const pub = await getOne("public_reports/" + r.token); if (pub) { P = pub; photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: (/^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t), webUrl: (/^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m), origUrl: (/^(https?:|blob:|data:)/.test(p.o) ? p.o : pub.ub + p.o) })); byId = Object.fromEntries(photos.map(p => [p.id, p])); } } catch (e) { } }
+  if ((r?.published || r?.photosShared) && r.token) { try { const pub = await getOne("public_reports/" + r.token); if (pub) { P = pub; photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, d: p.d, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: (/^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t), webUrl: (/^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m), origUrl: (/^(https?:|blob:|data:)/.test(p.o) ? p.o : pub.ub + p.o) })); byId = Object.fromEntries(photos.map(p => [p.id, p])); } } catch (e) { } }
   const steps = o.stepOrder === 2 ? ["Scheduled", "Flight complete", "Final invoiced", "Paid", photosOnly ? "Photos delivered" : "Report delivered"] : ["Scheduled", "Flight complete", photosOnly ? "Photos delivered" : "Report delivered", "Final invoiced", "Paid"];
   const cur = o.steps.indexOf(false), G = gal();
   document.title = `My Order${o.number ? " #" + o.number : ""} · ${o.settings?.biz?.name || "SkyGuard"}`;
