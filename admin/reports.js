@@ -367,12 +367,13 @@ function tabPhotos(box) {
      ${unc || hid ? `<div class="tsep"></div>${unc ? `<label class="tchk"><input type="checkbox" data-f="_none" ${f.has("_none") ? "checked" : ""}><span class="tn">No category</span><span class="n">${unc}</span></label>` : ""}${hid ? `<label class="tchk"><input type="checkbox" data-f="_hidden" ${f.has("_hidden") ? "checked" : ""}><span class="tn">Hidden</span><span class="n">${hid}</span></label>` : ""}` : ""}
      <p class="mini" style="margin:10px 8px 0">Tick as many as you like to filter. ⋯ to rename or add subcategories.</p></aside><div class="phmain">
     <div class="row" style="margin:0 0 10px;gap:6px">${noFilt ? `<span class="sub">Showing all ${ps.length} photos</span>` : `<span class="sub">Showing ${shown.length} of ${ps.length}:</span><div class="chips">${[...f].map(k => `<button class="chip on" data-unf="${esc(k)}" aria-label="Remove filter">${k === "_none" ? "No category" : k === "_hidden" ? "Hidden" : esc(nice(k))} ✕</button>`).join("")}</div><button class="btn sm ghost" data-unf="_all">Clear filters</button>`}
-    <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.length && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button><button class="btn sm" id="sortBtn">Sort…</button></div>
+    <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.length && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button>${(ctx.undo || []).length ? `<button class="btn sm" id="undoOrd" title="Put the photos back in the order before your last change">↶ Undo order</button>` : ""}<button class="btn sm" id="sortBtn">Sort…</button></div>
     ${sel.size ? `<div class="bulk"><b>${sel.size} selected</b><button class="btn sm" id="bMove">Move to category…</button>
      <button class="btn sm" id="bHide">Hide from client</button><button class="btn sm" id="bShow">Show to client</button>${(R.findings || []).length ? `<select class="in" id="bFind"><option value="">Add to finding…</option>${R.findings.map((f, i) => `<option value="${esc(f.id)}">${i + 1}. ${esc(f.title || "Finding")}</option>`).join("")}</select>` : ""}
-     <button class="btn sm" id="bRen">Rename…</button><span class="spacer"></span><button class="btn sm danger" id="bDel">Delete</button><button class="btn sm" id="bClr">Done</button></div>` : ""}
-    <div class="pgrid" id="pgrid">${shown.map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}" draggable="${noFilt}"><input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} aria-label="Select photo"><img loading="lazy" src="${esc(p.thumbUrl)}" alt="${esc(p.caption || p.name)}">
+     <button class="btn sm" id="bOrd">Move in order…</button><button class="btn sm" id="bRen">Rename…</button><span class="spacer"></span><button class="btn sm danger" id="bDel">Delete</button><button class="btn sm" id="bClr">Done</button></div>` : ""}
+    <div class="pgrid" id="pgrid">${shown.map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}" draggable="true"><input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} aria-label="Select photo"><img loading="lazy" src="${esc(p.thumbUrl)}" alt="${esc(p.caption || p.name)}">
      <div class="tags">${p.id === R.coverPhotoId ? "<span>Cover</span>" : ""}${p.hidden ? '<span class="hid">Hidden</span>' : ""}${(R.findings || []).some(f => (f.photoIds || []).includes(p.id)) ? "<span>Finding</span>" : ""}</div>
+     <div class="mv"><button class="mvb" data-mv="-1" aria-label="Move earlier" title="Move earlier">‹</button><button class="mvb" data-mv="1" aria-label="Move later" title="Move later">›</button></div>
      <div class="cap"><b>${ps.indexOf(p) + 1}</b> ${esc(p.caption || lastSeg(p.category) || p.name)}</div></div>`).join("")}</div>${!shown.length ? `<div class="empty">${ps.length ? "No photos match these filters." : "No photos yet — upload some above."}</div>` : ""}</div></div>` : ctx.loaded ? `<div class="empty"><b>No photos yet</b>Upload the inspection photos to start building the report.</div>` : `<div class="empty">Loading photos…</div>`}`;
   drawQueue(ctx.id);
   const drop = $("#drop");
@@ -399,6 +400,14 @@ function tabPhotos(box) {
         { label: `Remove “${name}”`, danger: true, fn: async () => { const k = counts[n] || 0; if (!await confirmBox(`Remove the category “${name}”?`, k ? `No photos are deleted. Its ${k} photo${k === 1 ? "" : "s"}${childrenOf(n, nodes).length ? " and subcategories" : ""} move up to ${parent ? `“${lastSeg(parent)}”` : "the top level"}.` : "It’s empty, so nothing else changes.", "Remove")) return;
           try { await remapCats(n, c => [parent, c.slice(n.length + SEP.length)].filter(Boolean).join(SEP)); toast(`Removed “${name}”`); tabPhotos(box); } catch (er) { toast("Couldn’t remove — check your connection"); } } }
       ]), placePop(nm); }
+    const mv = e.target.closest("[data-mv]"); if (mv) { const id = mv.closest("[data-p]").dataset.p, i = shown.findIndex(p => p.id === id), d = +mv.dataset.mv, nb = shown[i + d];
+      if (!nb) return toast(d < 0 ? "Already first" : "Already last"); const ids = sel.has(id) && sel.size > 1 ? ctx.photos.filter(p => sel.has(p.id)).map(p => p.id) : [id];
+      if (ids.includes(nb.id)) return; return moveIds(ids, nb.id, d > 0); }
+    if (e.target.closest("#undoOrd")) { const prev = ctx.undo.pop(); const byId = Object.fromEntries(ctx.photos.map(p => [p.id, p])); const arr = prev.map(id => byId[id]).filter(Boolean); ctx.photos.forEach(p => { if (!prev.includes(p.id)) arr.push(p); }); return reorder(arr, true); }
+    const bo = e.target.closest("#bOrd"); if (bo) { const ids = ctx.photos.filter(p => sel.has(p.id)).map(p => p.id), n = ids.length;
+      menu(bo, [{ label: `Move to the start`, fn: () => moveIds(ids, null, false) }, { label: `Move to the end`, fn: () => moveIds(ids, null, true) },
+        { label: "Move to before photo #…", fn: () => { const k = parseInt(prompt(`Put the ${n > 1 ? n + " selected photos" : "selected photo"} before which photo number? (1–${ctx.photos.length})`), 10); if (!k) return; const t = ctx.photos[Math.min(Math.max(k, 1), ctx.photos.length) - 1]; if (!t || ids.includes(t.id)) return toast("Pick a photo that isn’t selected"); moveIds(ids, t.id, false); } },
+        { label: "Move to after photo #…", fn: () => { const k = parseInt(prompt(`Put the ${n > 1 ? n + " selected photos" : "selected photo"} after which photo number? (1–${ctx.photos.length})`), 10); if (!k) return; const t = ctx.photos[Math.min(Math.max(k, 1), ctx.photos.length) - 1]; if (!t || ids.includes(t.id)) return toast("Pick a photo that isn’t selected"); moveIds(ids, t.id, true); } }]); return; }
     const ph = e.target.closest("[data-p]");
     if (ph) {
       const id = ph.dataset.p;
@@ -422,21 +431,34 @@ function tabPhotos(box) {
       return;
     }
     if (e.target.closest("#bDel")) { const n = sel.size; if (!await confirmBox(`Delete ${n} photo${n > 1 ? "s" : ""}?`, "The photos and their original files are removed permanently.", "Delete", true)) return; await deletePhotos([...sel]); sel.clear(); toast(`Deleted ${n} photo${n > 1 ? "s" : ""}`); return; }
-    const sb = e.target.closest("#sortBtn"); if (sb) menu(sb, [{ label: "Sort by file name", fn: () => reorder([...ctx.photos].sort((a, b) => (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }))) }, { label: "Sort by time taken", fn: () => reorder([...ctx.photos].sort((a, b) => (a.takenAt || 0) - (b.takenAt || 0))) }, { label: "Group by category", fn: () => { const cs = catsInUse(); reorder([...ctx.photos].sort((a, b) => (a.category ? cs.indexOf(a.category) : 999) - (b.category ? cs.indexOf(b.category) : 999) || (a.order ?? 0) - (b.order ?? 0))); } }]);
+    const sb = e.target.closest("#sortBtn"); if (sb) menu(sb, [{ label: "Sort by file name", fn: () => reorder([...ctx.photos].sort((a, b) => (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }))) }, { label: "Sort by time taken", fn: () => reorder([...ctx.photos].sort((a, b) => (a.takenAt || 0) - (b.takenAt || 0))) }, { label: "Group by category", fn: () => { const cs = catsInUse(); reorder([...ctx.photos].sort((a, b) => (a.category ? cs.indexOf(a.category) : 999) - (b.category ? cs.indexOf(b.category) : 999) || (a.order ?? 0) - (b.order ?? 0))); } }, { label: "Group by category, then file name", fn: () => { const cs = catsInUse(); reorder([...ctx.photos].sort((a, b) => (a.category ? cs.indexOf(a.category) : 999) - (b.category ? cs.indexOf(b.category) : 999) || (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }))); } }, { label: "Reverse the order", fn: () => reorder([...ctx.photos].reverse()) }]);
   };
   box.onchange = async e => {
     const fc = e.target.closest("[data-f]"); if (fc) { const k = fc.dataset.f; if (k === "_all") f.clear(); else if (fc.checked) { [...f].forEach(x => { if (!x.startsWith("_") && !k.startsWith("_") && under(x, k)) f.delete(x); }); f.add(k); } else f.delete(k); return tabPhotos(box); }
     if (e.target.id === "bFind" && e.target.value) { const f = ctx.R.findings.find(x => x.id === e.target.value); f.photoIds = [...new Set([...(f.photoIds || []), ...ctx.photos.filter(p => sel.has(p.id)).map(p => p.id)])]; change(); toast(`Added ${sel.size} photo${sel.size > 1 ? "s" : ""} to “${f.title || "finding"}”`); sel.clear(); tabPhotos(box); }
   };
-  // drag to reorder
-  const grid = $("#pgrid"); if (!grid || !noFilt) return; let dragId = null;
-  grid.addEventListener("dragstart", e => { const p = e.target.closest("[data-p]"); if (!p) return; dragId = p.dataset.p; p.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); });
-  grid.addEventListener("dragend", () => { dragId = null; $$(".ph", grid).forEach(x => x.classList.remove("dragging", "dropbefore")); });
-  grid.addEventListener("dragover", e => { if (!dragId) return; e.preventDefault(); const p = e.target.closest("[data-p]"); $$(".ph", grid).forEach(x => x.classList.toggle("dropbefore", x === p && p.dataset.p !== dragId)); });
-  grid.addEventListener("drop", e => { if (!dragId) return; e.preventDefault(); const p = e.target.closest("[data-p]"); if (!p || p.dataset.p === dragId) return;
-    const arr = ctx.photos.filter(x => x.id !== dragId), moved = ctx.photos.find(x => x.id === dragId); arr.splice(arr.findIndex(x => x.id === p.dataset.p), 0, moved); reorder(arr); });
+  // drag to reorder — works in any view; drop on the left or right half of a photo; selected photos move together
+  const grid = $("#pgrid"); if (!grid) return; let drag = null, tgt = null;
+  const clear = () => $$(".ph", grid).forEach(x => x.classList.remove("dropbefore", "dropafter"));
+  grid.addEventListener("dragstart", e => { const p = e.target.closest("[data-p]"); if (!p) return; const id = p.dataset.p;
+    drag = sel.has(id) && sel.size > 1 ? ctx.photos.filter(x => sel.has(x.id)).map(x => x.id) : [id];
+    drag.forEach(d => grid.querySelector(`[data-p="${d}"]`)?.classList.add("dragging")); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id);
+    if (drag.length > 1) { const g = document.createElement("div"); g.className = "dragcount"; g.textContent = `${drag.length} photos`; document.body.appendChild(g); e.dataTransfer.setDragImage(g, 20, 20); setTimeout(() => g.remove()); } });
+  grid.addEventListener("dragend", () => { drag = tgt = null; $$(".ph", grid).forEach(x => x.classList.remove("dragging")); clear(); });
+  grid.addEventListener("dragover", e => { if (!drag) return; e.preventDefault(); const p = e.target.closest("[data-p]"); if (!p || drag.includes(p.dataset.p)) { tgt = null; return clear(); }
+    const r = p.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2; if (tgt && tgt.id === p.dataset.p && tgt.after === after) return;
+    tgt = { id: p.dataset.p, after }; clear(); p.classList.add(after ? "dropafter" : "dropbefore"); });
+  grid.addEventListener("drop", e => { if (!drag) return; e.preventDefault(); const t = tgt, ids = drag; clear(); if (t) moveIds(ids, t.id, t.after); });
 }
-async function reorder(arr) {
+/* move photos (kept in their current order) to just before/after another photo, or to the start/end when target is null */
+function moveIds(ids, targetId, after) {
+  const set = new Set(ids), moving = ctx.photos.filter(p => set.has(p.id)), rest = ctx.photos.filter(p => !set.has(p.id));
+  let at; if (targetId == null) at = after ? rest.length : 0; else { const k = rest.findIndex(p => p.id === targetId); if (k < 0) return; at = k + (after ? 1 : 0); }
+  rest.splice(at, 0, ...moving); reorder(rest);
+}
+async function reorder(arr, isUndo) {
+  if (arr.length === ctx.photos.length && arr.every((p, i) => p === ctx.photos[i])) return;
+  if (!isUndo) ctx.undo = [...(ctx.undo || []), ctx.photos.map(p => p.id)].slice(-30);
   const ch = arr.map((p, i) => ({ p, i })).filter(({ p, i }) => p.order !== i);
   arr.forEach((p, i) => p.order = i); ctx.photos = arr; drawTab();
   try { await fb.putMany(ch.map(({ p }) => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: p }))); if (ctx.R.shared) publishSoon(); } catch (e) { toast("Couldn’t save the new order"); }
@@ -495,16 +517,19 @@ function lightbox(id, order) {
   const draw = () => {
     const p = ctx.photos.find(x => x.id === order[i]); if (!p) return close(); const R = ctx.R;
     lb.innerHTML = `<div class="stage"><img src="${esc(p.webUrl)}" alt="${esc(p.caption || p.name)}">${order.length > 1 ? `<button class="nav prev" data-go="-1" aria-label="Previous">‹</button><button class="nav next" data-go="1" aria-label="Next">›</button>` : ""}</div>
-     <div class="side-ed"><div class="row"><h2 style="margin-right:auto">Photo ${ctx.photos.indexOf(p) + 1} <small class="sub">of ${ctx.photos.length}</small></h2><button class="icon-btn" data-x aria-label="Close">${ico("x")}</button></div>
+     <div class="side-ed"><div class="row"><h2 style="margin-right:auto">Photo <input id="lbPos" class="posin" type="number" min="1" max="${ctx.photos.length}" value="${ctx.photos.indexOf(p) + 1}" aria-label="Position in the order" title="Type a number to move this photo there"> <small class="sub">of ${ctx.photos.length}</small></h2><button class="icon-btn" data-x aria-label="Close">${ico("x")}</button></div>
       <label class="f">File name <small>(used when your client downloads it)</small><input id="lbName" value="${esc(p.name || "")}"></label>
       <label class="f">Caption<textarea id="lbCap" rows="3" placeholder="What does this photo show?">${esc(p.caption || "")}</textarea></label>
-      <div class="f"><span style="font-weight:600;font-size:13px">Category</span><div id="lbCatEd"></div></div>
+      <div id="lbCatEd"></div>
       <label class="chk"><input type="checkbox" id="lbCov" ${p.id === R.coverPhotoId ? "checked" : ""}> Use as the cover photo</label>
       <label class="chk"><input type="checkbox" id="lbHid" ${p.hidden ? "checked" : ""}> Hide from the client</label>
       ${(R.findings || []).length ? `<div><div class="sub" style="font-weight:600;margin-bottom:6px">Shown in findings</div>${R.findings.map((f, k) => `<label class="chk" style="margin-bottom:4px"><input type="checkbox" data-fid="${esc(f.id)}" ${(f.photoIds || []).includes(p.id) ? "checked" : ""}> ${k + 1}. ${esc(f.title || "Finding")}</label>`).join("")}</div>` : ""}
       <p class="mini">${esc(p.name)} · ${p.w}×${p.h} · ${fmtSize(p.size || 0)}</p>
       <div class="row"><a class="btn sm" href="${esc(p.origUrl)}" target="_blank" rel="noopener">${ico("dl")} Original</a><span class="spacer"></span><button class="btn sm danger" id="lbDel">Delete photo</button></div>
       <p class="mini">Tip: ← and → move between photos.</p></div>`;
+    $("#lbPos", lb).onchange = e => { const cur = ctx.photos.findIndex(x => x.id === p.id), k = Math.min(Math.max(parseInt(e.target.value, 10) || cur + 1, 1), ctx.photos.length) - 1; if (k === cur) return draw();
+      const others = ctx.photos.filter(x => x.id !== p.id), t = others[Math.min(k, others.length - 1)]; if (!t) return draw(); moveIds([p.id], t.id, k > others.length - 1); toast(`Moved to #${k + 1}`); draw(); };
+    $("#lbPos", lb).onkeydown = e => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); };
     $("#lbCap", lb).oninput = e => { p.caption = e.target.value; savePhoto(p); };
     $("#lbName", lb).oninput = e => { const ext = ((p.name || "").match(/\.[a-z0-9]{2,5}$/i) || [""])[0]; let v = e.target.value.replace(/[\\/:*?"<>|]/g, "").trim(); p.name = v && ext && !/\.[a-z0-9]{2,5}$/i.test(v) ? v + ext : v || p.name; savePhoto(p); };
     levelEd($("#lbCatEd", lb), p.category, v => { p.category = v; savePhoto(p); });

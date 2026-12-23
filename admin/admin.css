@@ -383,3 +383,11 @@ a.ev{text-decoration:none;display:block}
 .cpItem.on{background:var(--ink);color:#fff}
 .cpItem.on .lvarrow{color:#fff}
 @media (max-width:900px){.phwrap{grid-template-columns:1fr}.ctree{position:static;max-height:320px}}
+.ph.dropafter{box-shadow:4px 0 0 var(--accent)}
+.ph .mv{position:absolute;left:0;right:0;top:calc(50% - 30px);display:flex;justify-content:space-between;padding:0 4px;pointer-events:none;opacity:0;transition:opacity .12s}
+.ph:hover .mv,.ph:focus-within .mv{opacity:1}
+.mvb{pointer-events:auto;width:30px;height:30px;border-radius:50%;border:0;background:rgba(14,42,71,.82);color:#fff;font-size:20px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0 0 2px}
+.mvb:hover{background:var(--accent)}
+@media (hover:none){.ph .mv{opacity:1}}
+.dragcount{position:fixed;top:-100px;left:0;background:var(--accent);color:#fff;font-weight:700;padding:8px 12px;border-radius:10px;font-size:14px}
+.posin{width:64px;font:inherit;font-size:inherit;font-weight:700;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:inherit}
