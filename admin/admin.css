@@ -352,3 +352,5 @@ a.ev{text-decoration:none;display:block}
 /* tab bars: swipe on small screens, never show a scrollbar */
 .tabs{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none}
 .tabs::-webkit-scrollbar{display:none}
+.subchips{margin:-2px 0 12px;padding:8px 10px;border-radius:10px;background:var(--soft,rgba(127,127,127,.08))}
+.subchips .sublbl{align-self:center;font-size:13px;font-weight:600;margin-right:6px;opacity:.75}
