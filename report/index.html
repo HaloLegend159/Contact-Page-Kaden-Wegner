@@ -204,7 +204,12 @@ footer b{color:var(--ink)}
 .amt{font-size:34px;font-weight:800;letter-spacing:-.02em}
 .center{min-height:60vh;display:grid;place-items:center;text-align:center;padding:30px}
 @media print{.top,.no-print,footer{display:none!important}body{background:#fff}.card{box-shadow:none}}
-.subchips{margin-top:-4px;padding:8px 10px;border-radius:12px;background:rgba(127,127,127,.08);align-items:center}.subchips b{font-size:13px;margin-right:4px;opacity:.75}
+.gfilter{border:1px solid rgba(127,127,127,.25);border-radius:14px;margin-bottom:14px;background:rgba(127,127,127,.04)}
+.gf-h{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:left}.gf-h .mute{margin-left:auto;font-size:14px}
+.gf-b{padding:0 8px 10px}.tnode{display:flex;align-items:center;padding-left:calc(var(--d) * 18px)}
+.tw{width:24px;height:32px;border:0;background:none;color:inherit;opacity:.6;cursor:pointer;flex:none}.tw:disabled{cursor:default}
+.tchk{display:flex;align-items:center;gap:10px;flex:1;min-height:36px;padding:0 6px;cursor:pointer;border-radius:8px}.tchk:hover{background:rgba(127,127,127,.08)}
+.tchk input{width:18px;height:18px;margin:0;flex:none}.tchk .tn{flex:1}.tchk .n{opacity:.6;font-size:13px;font-weight:600}
 </style>
 </head>
 <body>
@@ -301,7 +306,7 @@ function drawReport() {
     const b = e.target.closest("[data-ph]"); if (b) { const set = b.dataset.set; const ids = set === "gal" ? galIds : sets[set] || (findings[+set.slice(1)].photoIds || []).filter(id => byId[id]); return lightbox(ids, ids.indexOf(b.dataset.ph)); }
     if (e.target.closest("#mkPdf")) return makePdf();
     if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll();
-    if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => inGalCat(x, galCat)));
+    if (e.target.closest("#zipCat")) return zipAll(gal().filter(inGalF));
   };
 }
 
@@ -336,24 +341,35 @@ function drawPhotos() {
      <div class="row" style="margin-top:18px">${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}${p.published ? `<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a>` : ""}</div></div></div>
    <main><div class="wrap">${backToOrder()}<p class="mute" style="margin:0 0 14px;font-size:15px">Tap a photo to see it full screen. Use <b>Original</b> there to save the full-resolution file, or download a whole category below.</p>${G.length ? `<div id="gal"></div>` : `<div class="card pad">Photos will appear here soon.</div>`}</div></main>`;
   if (G.length) drawGallery();
-  app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => inGalCat(x, galCat))); };
+  app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(inGalF)); };
 }
-let galCat = "All", galShow = 60, galIds = [];
-/* "Category / Subcategory" → two levels of chips; "=" prefix means an exact match */
-const CSEP = " / ", cTop = c => String(c || "").split(CSEP)[0], cSub = c => String(c || "").split(CSEP).slice(1).join(CSEP);
-const inGalCat = (p, c) => c === "All" || (c.startsWith("=") ? p.category === c.slice(1) : (p.category === c || String(p.category).startsWith(c + CSEP)));
+let galF = new Set(), galClosed = new Set(), galShow = 60, galIds = [], galOpen = false;
+/* categories nest to any depth: "Building 1 / North slope / Vents". Tick any number to filter. */
+const CSEP = " / ", cSegs = c => String(c || "").split(CSEP).map(x => x.trim()).filter(Boolean), cLast = c => cSegs(c).slice(-1)[0] || "";
+const cUnder = (path, node) => !!path && (path === node || path.startsWith(node + CSEP));
+const inGalF = p => !galF.size || [...galF].some(k => cUnder(p.category, k));
 function drawGallery() {
-  const G = gal(), cats = []; G.forEach(p => { if (!cats.includes(cTop(p.category))) cats.push(cTop(p.category)); });
-  const list = G.filter(p => inGalCat(p, galCat)); galIds = list.map(p => p.id);
-  const top = galCat === "All" ? "" : cTop(galCat.replace(/^=/, "")), subs = []; let direct = 0;
-  if (top) G.forEach(p => { if (cTop(p.category) !== top) return; const s = cSub(p.category); if (!s) direct++; else if (!subs.includes(s)) subs.push(s); });
-  const subN = s => G.filter(p => p.category === top + CSEP + s).length;
-  $("#gal").innerHTML = `${cats.length > 1 ? `<div class="chips">${["All", ...cats].map(c => `<button class="chip ${(c === "All" ? galCat === "All" : c === top) ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span>${c === "All" ? G.length : G.filter(p => cTop(p.category) === c).length}</span></button>`).join("")}</div>` : ""}
-   ${top && subs.length ? `<div class="chips subchips"><b>${esc(top)} ›</b><button class="chip ${!galCat.startsWith("=") ? "on" : ""}" data-cat="${esc(top)}">All<span>${G.filter(p => cTop(p.category) === top).length}</span></button>${subs.map(s => `<button class="chip ${galCat === "=" + top + CSEP + s ? "on" : ""}" data-cat="=${esc(top + CSEP + s)}">${esc(s)}<span>${subN(s)}</span></button>`).join("")}${direct ? `<button class="chip ${galCat === "=" + top ? "on" : ""}" data-cat="=${esc(top)}">Other<span>${direct}</span></button>` : ""}</div>` : ""}
+  const G = gal(), nodeSet = new Set(), counts = {};
+  G.forEach(p => { const a = cSegs(p.category); for (let i = 1; i <= a.length; i++) { const k = a.slice(0, i).join(CSEP); nodeSet.add(k); counts[k] = (counts[k] || 0) + 1; } });
+  const nodes = [...nodeSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+  const kidsOf = n => nodes.filter(x => n ? x.startsWith(n + CSEP) && cSegs(x).length === cSegs(n).length + 1 : cSegs(x).length === 1);
+  [...galF].forEach(k => { if (!nodeSet.has(k)) galF.delete(k); });
+  const list = G.filter(inGalF); galIds = list.map(p => p.id);
+  const row = n => { const kids = kidsOf(n), on = galF.has(n), implied = !on && [...galF].some(k => k !== n && cUnder(n, k)), closed = galClosed.has(n);
+    return `<div class="tnode" style="--d:${cSegs(n).length - 1}"><button class="tw" data-tog="${esc(n)}" ${kids.length ? "" : "disabled"} aria-label="${closed ? "Expand" : "Collapse"}">${kids.length ? (closed ? "▸" : "▾") : ""}</button><label class="tchk"><input type="checkbox" data-gf="${esc(n)}" ${on || implied ? "checked" : ""} ${implied ? "disabled" : ""}><span class="tn">${esc(cLast(n))}</span><span class="n">${counts[n]}</span></label></div>${kids.length && !closed ? kids.map(row).join("") : ""}`; };
+  const many = nodes.length > 1 || (nodes.length === 1 && G.some(p => !cSegs(p.category).length));
+  $("#gal").innerHTML = `${many ? `<div class="gfilter"><button class="gf-h" id="gfTog" aria-expanded="${galOpen}"><b>Filter by category</b><span class="mute">${galF.size ? `${galF.size} selected · ${list.length} of ${G.length} photos` : `All ${G.length} photos`}</span><span>${galOpen ? "▴" : "▾"}</span></button>
+     ${galOpen ? `<div class="gf-b">${kidsOf("").map(row).join("")}<p class="mute" style="font-size:13px;margin:8px 4px 0">Tick as many as you like.</p></div>` : ""}
+     ${galF.size ? `<div class="chips" style="padding:0 12px 12px">${[...galF].map(k => `<button class="chip on" data-unf="${esc(k)}">${esc(cSegs(k).join(" › "))} ✕</button>`).join("")}<button class="chip" data-unf="_all">Clear filters</button></div>` : ""}</div>` : ""}
    <div class="gal">${list.slice(0, galShow).map(p => `<button data-ph="${esc(p.id)}" data-set="gal" aria-label="Open photo ${p.n}"><img loading="lazy" src="${esc(safeUrl(p.thumbUrl))}" alt="${esc(p.caption || "Photo " + p.n)}"><span class="n">${p.n}</span>${p.caption ? `<span class="cp">${esc(p.caption)}</span>` : ""}</button>`).join("")}</div>
-   <div class="more-btn" style="gap:8px;flex-wrap:wrap">${galCat !== "All" ? `<button class="btn" id="zipCat">${ico("zip")} Download these ${list.length} photos</button>` : ""}<button class="btn" id="zipAll2">${ico("zip")} Download all ${G.length} photos</button></div>
+   <div class="more-btn" style="gap:8px;flex-wrap:wrap">${galF.size ? `<button class="btn" id="zipCat">${ico("zip")} Download these ${list.length} photos</button>` : ""}<button class="btn" id="zipAll2">${ico("zip")} Download all ${G.length} photos</button></div>
    ${list.length > galShow ? `<div class="more-btn"><button class="btn" id="galMore">Show ${Math.min(60, list.length - galShow)} more of ${list.length - galShow}</button></div>` : ""}`;
-  $("#gal").onclick = e => { const c = e.target.closest("[data-cat]"); if (c) { galCat = c.dataset.cat; galShow = 60; drawGallery(); } if (e.target.closest("#galMore")) { galShow += 60; drawGallery(); } };
+  $("#gal").onclick = e => { if (e.target.closest("#gfTog")) { galOpen = !galOpen; return drawGallery(); }
+    const t = e.target.closest("[data-tog]"); if (t) { const n = t.dataset.tog; galClosed.has(n) ? galClosed.delete(n) : galClosed.add(n); return drawGallery(); }
+    const u = e.target.closest("[data-unf]"); if (u) { u.dataset.unf === "_all" ? galF.clear() : galF.delete(u.dataset.unf); galShow = 60; return drawGallery(); }
+    if (e.target.closest("#galMore")) { galShow += 60; drawGallery(); } };
+  $("#gal").onchange = e => { const c = e.target.closest("[data-gf]"); if (!c) return; const k = c.dataset.gf;
+    if (c.checked) { [...galF].forEach(x => { if (cUnder(x, k)) galF.delete(x); }); galF.add(k); } else galF.delete(k); galShow = 60; drawGallery(); };
 }
 const capOf = {};
 function lightbox(ids, i) {
@@ -363,7 +379,7 @@ function lightbox(ids, i) {
   const key = e => { if (e.key === "Escape") close(); if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); };
   addEventListener("keydown", key);
   const draw = () => { const p = byId[ids[i]];
-    lb.innerHTML = `<div class="bar"><span class="t">${ids.length > 1 ? `${i + 1} of ${ids.length}` : ""}${p.category ? " · " + esc(p.category.split(CSEP).join(" › ")) : ""}</span><a href="${esc(safeUrl(p.origUrl))}" target="_blank" rel="noopener" download="${esc(p.name || "photo.jpg")}">${ico("zip")} Original</a><button data-x aria-label="Close">✕</button></div>
+    lb.innerHTML = `<div class="bar"><span class="t">${ids.length > 1 ? `${i + 1} of ${ids.length}` : ""}${p.category && p.category !== "General" ? " · " + esc(cSegs(p.category).join(" › ")) : ""}</span><a href="${esc(safeUrl(p.origUrl))}" target="_blank" rel="noopener" download="${esc(p.name || "photo.jpg")}">${ico("zip")} Original</a><button data-x aria-label="Close">✕</button></div>
      <div class="stage"><img src="${esc(safeUrl(p.webUrl))}" alt="${esc(p.caption || "")}">${ids.length > 1 ? `<button class="nav prev" data-go="-1" aria-label="Previous">‹</button><button class="nav next" data-go="1" aria-label="Next">›</button>` : ""}</div>
      <div class="cap">${esc(capOf[p.id] || p.caption || "")}<small>${ids.length > 1 ? "Swipe or use the arrow keys" : ""}</small></div>`;
     const nx = byId[ids[(i + 1) % ids.length]]; if (nx) { const im = new Image(); im.src = nx.webUrl; } };
