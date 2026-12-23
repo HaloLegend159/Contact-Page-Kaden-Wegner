@@ -43,9 +43,10 @@ export async function putMany(items) { // [{path,data}] in chunks of 400
 }
 
 /* storage */
-export function upload(path, blob, contentType, onProgress) {
+export function upload(path, blob, contentType, onProgress, ctl) {
   return new Promise((resolve, reject) => {
     const task = uploadBytesResumable(ref(st, path), blob, { contentType: contentType || blob.type || "application/octet-stream", cacheControl: "public,max-age=31536000" });
+    if (ctl) ctl.cancel = () => task.cancel();
     task.on("state_changed", s => onProgress && onProgress(s.bytesTransferred / (s.totalBytes || 1)), reject,
       async () => resolve(await getDownloadURL(task.snapshot.ref)));
   });
