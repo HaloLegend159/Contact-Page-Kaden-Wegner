@@ -157,7 +157,7 @@ export function renderReport(el, id, tab, opts = {}) {
 function openCtx(id, base, tab, opts) {
   if (!ctx || ctx.id !== id) {
     ctx?.unsub?.();
-    ctx = { id, R: clone(base), photos: [], tab: tab || "overview", sel: new Set(), cat: "all", loaded: false, base: opts.base || `#/reports/${id}`, home: opts.home || "#/reports", embedded: !!opts.embedded };
+    ctx = { id, R: clone(base), photos: [], tab: tab || "overview", sel: new Set(), filt: new Set(), closed: new Set(), loaded: false, base: opts.base || `#/reports/${id}`, home: opts.home || "#/reports", embedded: !!opts.embedded };
     ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); if (ctx.photosOnly) drawPhotoShare(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
     window._leave = () => { saveRep.flush(); publishSoon.flush(); ctx?.unsub?.(); ctx = null; };
   }
@@ -291,46 +291,89 @@ function tabOverview(box) {
 
 /* photos */
 const savePhoto = (() => { const t = {}; return (p, now) => { clearTimeout(t[p.id]); const go = async () => { try { await fb.put(`reports/${ctx.id}/photos/${p.id}`, p); if (ctx.R.shared) publishSoon(); } catch (e) { toast("Couldn’t save the photo change"); } }; if (now) return go(); t[p.id] = setTimeout(go, 600); }; })();
-/* categories can have subcategories, stored as "Category / Subcategory" */
+/* categories nest to any depth, stored on each photo as a path: "Building 1 / North slope / Vents" */
 const SEP = " / ";
-const catParts = c => { c = String(c || ""); const i = c.indexOf(SEP); return i < 0 ? [c, ""] : [c.slice(0, i), c.slice(i + SEP.length)]; };
-const joinCat = (a, b) => [String(a || "").trim(), String(b || "").trim()].filter(Boolean).join(SEP);
-const cleanCat = v => String(v || "").replace(/\//g, "-").trim();
-const inCat = (p, cat) => cat === "all" || (cat === "_none" ? !p.category : cat === "_hidden" ? p.hidden : cat.startsWith("=") ? p.category === cat.slice(1) : (p.category === cat || String(p.category || "").startsWith(cat + SEP)));
-function parentsInUse() { const s = new Set(CATS); ctx.photos.forEach(p => p.category && s.add(catParts(p.category)[0])); return [...s]; }
-function subsOf(parent) { const s = new Set(); ctx.photos.forEach(p => { const [a, b] = catParts(p.category); if (a === parent && b) s.add(b); }); return [...s]; }
+const segs = c => String(c || "").split(SEP).map(s => s.trim()).filter(Boolean);
+const cleanSeg = v => String(v || "").replace(/\//g, "-").replace(/\s+/g, " ").trim();
+const under = (path, node) => !!path && (path === node || path.startsWith(node + SEP));
+const lastSeg = c => segs(c).slice(-1)[0] || "";
+const nice = c => segs(c).join(" › ");
+function allNodes() { // every category path and its parents, from photos plus empty categories you made
+  const s = new Set(); [...(ctx.R.catList || []), ...ctx.photos.map(p => p.category)].forEach(c => { const a = segs(c); for (let i = 1; i <= a.length; i++) s.add(a.slice(0, i).join(SEP)); });
+  return [...s].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+}
+const childrenOf = (node, nodes) => nodes.filter(n => node ? n.startsWith(node + SEP) && segs(n).length === segs(node).length + 1 : segs(n).length === 1);
+const inFilt = (p, f) => !f.size || [...f].some(k => k === "_none" ? !p.category : k === "_hidden" ? p.hidden : under(p.category, k));
+function catsInUse() { return allNodes(); }
+/* level-by-level category editor: Category › Subcategory › … (add as many levels as you like) */
+function levelEd(host, init, onChange) {
+  let lv = segs(init); if (!lv.length) lv = [""];
+  const idp = "lv" + Math.random().toString(36).slice(2, 7), names = ["Category", "Subcategory", "Sub-subcategory"];
+  const opts = i => childrenOf(i ? lv.slice(0, i).map(cleanSeg).join(SEP) : "", allNodes()).map(lastSeg).map(o => `<option value="${esc(o)}">`).join("");
+  const value = () => { const out = []; for (const v of lv) { const c = cleanSeg(v); if (!c) break; out.push(c); } return out.join(SEP); };
+  const draw = focus => {
+    host.innerHTML = `<div class="lvwrap">${lv.map((v, i) => `<div class="lvrow" style="--d:${i}">${i ? '<span class="lvarrow">↳</span>' : ""}<label class="f">${names[i] || `Level ${i + 1}`}<input data-lv="${i}" list="${idp}_${i}" value="${esc(v)}" placeholder="${i ? "e.g. North slope" : "e.g. Building 1"}" autocomplete="off"><datalist id="${idp}_${i}">${opts(i)}</datalist></label>${i ? `<button type="button" class="icon-btn" data-lvx="${i}" aria-label="Remove this level">${ico("x")}</button>` : ""}</div>`).join("")}
+      <button type="button" class="btn sm" data-lvadd ${cleanSeg(lv[lv.length - 1]) ? "" : "disabled"}>+ Add a subcategory level</button></div>`;
+    if (focus != null) host.querySelector(`[data-lv="${focus}"]`)?.focus();
+  };
+  host.oninput = e => { const i = e.target.dataset.lv; if (i == null) return; lv[+i] = e.target.value;
+    host.querySelector("[data-lvadd]").disabled = !cleanSeg(lv[lv.length - 1]);
+    const nx = host.querySelector(`#${idp}_${+i + 1}`); if (nx) nx.innerHTML = opts(+i + 1);
+    onChange && onChange(value()); };
+  host.onclick = e => { if (e.target.closest("[data-lvadd]")) { lv.push(""); return draw(lv.length - 1); } const x = e.target.closest("[data-lvx]"); if (x) { lv = lv.slice(0, +x.dataset.lvx); draw(); onChange && onChange(value()); } };
+  draw(); return { value, set: v => { lv = segs(v); if (!lv.length) lv = [""]; draw(); onChange && onChange(value()); } };
+}
 function catPicker(title, init = "") {
-  return new Promise(res => { let done = false; const [p0, s0] = catParts(init);
-    const m = modal({ title, body: `<div class="grid2"><label class="f">Category<input id="cpA" list="cpAl" value="${esc(p0)}" placeholder="e.g. Building 1"><datalist id="cpAl">${parentsInUse().map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
-      <label class="f">Subcategory <small>(optional)</small><input id="cpB" list="cpBl" value="${esc(s0)}" placeholder="e.g. North slope"><datalist id="cpBl"></datalist></label></div><p class="mini">Pick an existing one or type a new name. Leave both blank to take them out of any category.</p>`,
+  return new Promise(res => { let done = false, ed; const nodes = allNodes();
+    const m = modal({ title, body: `${nodes.length ? `<div class="sub" style="font-weight:600;margin-bottom:6px">Pick a category</div><div class="cpList">${nodes.map(n => `<button type="button" class="cpItem ${n === init ? "on" : ""}" data-pick="${esc(n)}" style="padding-left:${10 + (segs(n).length - 1) * 20}px">${segs(n).length > 1 ? '<span class="lvarrow">↳</span>' : ""}${esc(lastSeg(n))}</button>`).join("")}</div><div class="sub" style="font-weight:600;margin:14px 0 6px">…or type a new one</div>` : ""}<div id="cpEd"></div><p class="mini">Leave Category blank to take the photos out of every category.</p>`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="cpOk">Move photos</button>`,
-      onMount: (ov, close) => { const fill = () => { $("#cpBl", ov).innerHTML = subsOf($("#cpA", ov).value.trim()).map(c => `<option value="${esc(c)}">`).join(""); }; fill(); $("#cpA", ov).oninput = fill;
-        const ok = () => { done = true; const a = cleanCat($("#cpA", ov).value), b = cleanCat($("#cpB", ov).value); close(); res(a ? joinCat(a, b) : ""); };
-        $("#cpOk", ov).onclick = ok; ov.addEventListener("keydown", e => { if (e.key === "Enter") ok(); }); } });
+      onMount: (ov, close) => { ed = levelEd($("#cpEd", ov), init);
+        const ok = () => { done = true; const v = ed.value(); close(); res(v); };
+        $("#cpOk", ov).onclick = ok;
+        ov.addEventListener("click", e => { const p = e.target.closest("[data-pick]"); if (p) { ed.set(p.dataset.pick); $$(".cpItem", ov).forEach(b => b.classList.toggle("on", b === p)); } });
+        ov.addEventListener("input", () => { const v = ed.value(); $$(".cpItem", ov).forEach(b => b.classList.toggle("on", b.dataset.pick === v)); });
+        ov.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.tagName === "INPUT") ok(); }); } });
     const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); if (!done) res(null); } }); obs.observe(document.body, { childList: true }); });
 }
-function catsInUse() { const s = new Set(CATS); ctx.photos.forEach(p => p.category && s.add(p.category)); return [...s]; }
+/* change every photo (and saved empty category) under `node` with fn(path) → new path */
+async function remapCats(node, fn) {
+  const list = ctx.photos.filter(p => under(p.category, node));
+  await fb.putMany(list.map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: fn(p.category) } })));
+  list.forEach(p => p.category = fn(p.category));
+  const cl = ctx.R.catList || []; if (cl.some(c => under(c, node))) { ctx.R.catList = [...new Set(cl.map(c => under(c, node) ? fn(c) : c).filter(Boolean))]; change(); }
+  const f = ctx.filt; [...f].forEach(k => { if (!k.startsWith("_") && under(k, node)) { f.delete(k); const n = fn(k); if (n) f.add(n); } });
+  if (ctx.R.shared) publishSoon(); return list.length;
+}
+function placePop(btn) { const pop = btn.parentElement.querySelector(".menu-pop"); if (!pop) return; const r = btn.getBoundingClientRect();
+  Object.assign(pop.style, { position: "fixed", right: "auto", top: Math.max(8, Math.min(r.bottom + 4, innerHeight - pop.offsetHeight - 8)) + "px", left: Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + "px" }); }
+function addCat(path) { if (!path) return; ctx.R.catList = [...new Set([...(ctx.R.catList || []), path])]; change(false); }
 function tabPhotos(box) {
-  const R = ctx.R, ps = ctx.photos, cat = ctx.cat;
-  const shown = ps.filter(p => inCat(p, cat));
-  const counts = {}; ps.forEach(p => { if (p.category) { const a = catParts(p.category)[0]; counts[a] = (counts[a] || 0) + 1; } });
-  const curParent = ["all", "_none", "_hidden"].includes(cat) ? "" : catParts(cat.replace(/^=/, ""))[0], curSub = cat.startsWith("=") ? catParts(cat.slice(1))[1] : "";
-  const subCounts = {}; let direct = 0; if (curParent) ps.forEach(p => { const [a, b] = catParts(p.category); if (a !== curParent) return; if (b) subCounts[b] = (subCounts[b] || 0) + 1; else direct++; });
+  const R = ctx.R, ps = ctx.photos, f = ctx.filt, nodes = allNodes(), noFilt = !f.size;
+  [...f].forEach(k => { if (!k.startsWith("_") && !nodes.includes(k)) f.delete(k); });
+  const shown = ps.filter(p => inFilt(p, f));
+  const counts = {}; ps.forEach(p => { const a = segs(p.category); for (let i = 1; i <= a.length; i++) { const k = a.slice(0, i).join(SEP); counts[k] = (counts[k] || 0) + 1; } });
+  const one = f.size === 1 && ![...f][0].startsWith("_") ? [...f][0] : "";
+  const tnode = n => { const kids = childrenOf(n, nodes), on = f.has(n), implied = !on && [...f].some(k => k !== n && !k.startsWith("_") && under(n, k)), closed = ctx.closed.has(n);
+    return `<div class="tnode" style="--d:${segs(n).length - 1}"><button class="tw" data-tog="${esc(n)}" ${kids.length ? "" : 'disabled aria-hidden="true"'} aria-label="${closed ? "Expand" : "Collapse"}">${kids.length ? (closed ? "▸" : "▾") : ""}</button><label class="tchk"><input type="checkbox" data-f="${esc(n)}" ${on || implied ? "checked" : ""} ${implied ? "disabled" : ""}><span class="tn">${esc(lastSeg(n))}</span><span class="n">${counts[n] || 0}</span></label><button class="tmore" data-nm="${esc(n)}" aria-label="Options for ${esc(lastSeg(n))}">⋯</button></div>${kids.length && !closed ? kids.map(tnode).join("") : ""}`; };
   const unc = ps.filter(p => !p.category).length, hid = ps.filter(p => p.hidden).length;
   for (const id of [...ctx.sel]) if (!ps.some(p => p.id === id)) ctx.sel.delete(id);
   const sel = ctx.sel;
   box.innerHTML = `<div class="drop" id="drop"><b>Drop photos here</b>or <label class="btn sm pri" style="margin:6px 4px 0">${ico("up")} Choose photos<input type="file" id="pIn" accept="image/*" multiple hidden></label><label class="btn sm" style="margin:6px 4px 0">${ico("up")} Choose a folder<input type="file" id="pDir" webkitdirectory directory multiple hidden></label>
-    <div class="row" style="justify-content:center;margin-top:10px;font-size:13px"><label class="chk" style="font-size:13px;margin-right:12px"><input type="checkbox" id="byFolder" ${ctx.byFolder !== false ? "checked" : ""}> Sort into categories by folder name</label>Otherwise put them in <select class="in" id="upCat" style="width:auto;min-height:32px;font-size:13px"><option value="">No category</option>${catsInUse().map(c => `<option ${ctx.upCat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+    <div class="row" style="justify-content:center;margin-top:10px;font-size:13px"><label class="chk" style="font-size:13px;margin-right:12px"><input type="checkbox" id="byFolder" ${ctx.byFolder !== false ? "checked" : ""}> Sort into categories by folder name</label>Otherwise put them in <select class="in" id="upCat" style="width:auto;min-height:32px;font-size:13px"><option value="">No category</option>${catsInUse().map(c => `<option value="${esc(c)}" ${ctx.upCat === c ? "selected" : ""}>${esc(nice(c))}</option>`).join("")}</select></div>
     <p class="mini">Full-resolution originals are kept for download; the report uses a sharp web copy. JPEG, PNG and WebP work best.</p><div class="queue" id="queue" data-rid="${ctx.id}"></div></div>
-   ${ps.length ? `<div class="row" style="margin:16px 0 10px"><div class="chips"><button class="chip ${cat === "all" ? "on" : ""}" data-cat="all">All<span class="n">${ps.length}</span></button>${Object.entries(counts).map(([c, n]) => `<button class="chip ${curParent === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${n}</span></button>`).join("")}${unc ? `<button class="chip ${cat === "_none" ? "on" : ""}" data-cat="_none">No category<span class="n">${unc}</span></button>` : ""}${hid ? `<button class="chip ${cat === "_hidden" ? "on" : ""}" data-cat="_hidden">Hidden<span class="n">${hid}</span></button>` : ""}</div>
-    <span class="spacer"></span>${curParent ? `<button class="btn sm" id="catRen">Rename “${esc(curSub || curParent)}”</button>` : ""}<button class="btn sm" id="selAll">${sel.size && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button><button class="btn sm" id="sortBtn">Sort…</button></div>
-    ${curParent && Object.keys(subCounts).length ? `<div class="chips subchips"><span class="sublbl">${esc(curParent)} ›</span><button class="chip ${!cat.startsWith("=") ? "on" : ""}" data-cat="${esc(curParent)}">All<span class="n">${counts[curParent]}</span></button>${Object.entries(subCounts).map(([c, n]) => `<button class="chip ${curSub === c ? "on" : ""}" data-cat="=${esc(joinCat(curParent, c))}">${esc(c)}<span class="n">${n}</span></button>`).join("")}${direct ? `<button class="chip ${cat === "=" + curParent ? "on" : ""}" data-cat="=${esc(curParent)}">No subcategory<span class="n">${direct}</span></button>` : ""}</div>` : ""}
+   ${ps.length || nodes.length ? `<div class="phwrap"><aside class="ctree"><div class="ctree-h"><b>Categories</b><button class="btn sm" id="catNew">+ New</button></div>
+     <label class="tchk tall"><input type="checkbox" data-f="_all" ${noFilt ? "checked" : ""}><span class="tn">All photos</span><span class="n">${ps.length}</span></label>
+     <div class="tlist">${childrenOf("", nodes).map(tnode).join("") || '<p class="mini" style="padding:4px 8px">No categories yet. Upload folders or click + New.</p>'}</div>
+     ${unc || hid ? `<div class="tsep"></div>${unc ? `<label class="tchk"><input type="checkbox" data-f="_none" ${f.has("_none") ? "checked" : ""}><span class="tn">No category</span><span class="n">${unc}</span></label>` : ""}${hid ? `<label class="tchk"><input type="checkbox" data-f="_hidden" ${f.has("_hidden") ? "checked" : ""}><span class="tn">Hidden</span><span class="n">${hid}</span></label>` : ""}` : ""}
+     <p class="mini" style="margin:10px 8px 0">Tick as many as you like to filter. ⋯ to rename or add subcategories.</p></aside><div class="phmain">
+    <div class="row" style="margin:0 0 10px;gap:6px">${noFilt ? `<span class="sub">Showing all ${ps.length} photos</span>` : `<span class="sub">Showing ${shown.length} of ${ps.length}:</span><div class="chips">${[...f].map(k => `<button class="chip on" data-unf="${esc(k)}" aria-label="Remove filter">${k === "_none" ? "No category" : k === "_hidden" ? "Hidden" : esc(nice(k))} ✕</button>`).join("")}</div><button class="btn sm ghost" data-unf="_all">Clear filters</button>`}
+    <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.length && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button><button class="btn sm" id="sortBtn">Sort…</button></div>
     ${sel.size ? `<div class="bulk"><b>${sel.size} selected</b><button class="btn sm" id="bMove">Move to category…</button>
      <button class="btn sm" id="bHide">Hide from client</button><button class="btn sm" id="bShow">Show to client</button>${(R.findings || []).length ? `<select class="in" id="bFind"><option value="">Add to finding…</option>${R.findings.map((f, i) => `<option value="${esc(f.id)}">${i + 1}. ${esc(f.title || "Finding")}</option>`).join("")}</select>` : ""}
      <button class="btn sm" id="bRen">Rename…</button><span class="spacer"></span><button class="btn sm danger" id="bDel">Delete</button><button class="btn sm" id="bClr">Done</button></div>` : ""}
-    <div class="pgrid" id="pgrid">${shown.map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}" draggable="${cat === "all"}"><input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} aria-label="Select photo"><img loading="lazy" src="${esc(p.thumbUrl)}" alt="${esc(p.caption || p.name)}">
+    <div class="pgrid" id="pgrid">${shown.map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}" draggable="${noFilt}"><input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} aria-label="Select photo"><img loading="lazy" src="${esc(p.thumbUrl)}" alt="${esc(p.caption || p.name)}">
      <div class="tags">${p.id === R.coverPhotoId ? "<span>Cover</span>" : ""}${p.hidden ? '<span class="hid">Hidden</span>' : ""}${(R.findings || []).some(f => (f.photoIds || []).includes(p.id)) ? "<span>Finding</span>" : ""}</div>
-     <div class="cap"><b>${ps.indexOf(p) + 1}</b> ${esc(p.caption || p.category || p.name)}</div></div>`).join("")}</div>` : ctx.loaded ? `<div class="empty"><b>No photos yet</b>Upload the inspection photos to start building the report.</div>` : `<div class="empty">Loading photos…</div>`}`;
+     <div class="cap"><b>${ps.indexOf(p) + 1}</b> ${esc(p.caption || lastSeg(p.category) || p.name)}</div></div>`).join("")}</div>${!shown.length ? `<div class="empty">${ps.length ? "No photos match these filters." : "No photos yet — upload some above."}</div>` : ""}</div></div>` : ctx.loaded ? `<div class="empty"><b>No photos yet</b>Upload the inspection photos to start building the report.</div>` : `<div class="empty">Loading photos…</div>`}`;
   drawQueue(ctx.id);
   const drop = $("#drop");
   ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); drop.classList.add("over"); } }));
@@ -341,7 +384,21 @@ function tabPhotos(box) {
   $("#byFolder").onchange = e => ctx.byFolder = e.target.checked;
   $("#upCat").onchange = e => ctx.upCat = e.target.value;
   box.onclick = async e => {
-    const c = e.target.closest("[data-cat]"); if (c) { ctx.cat = c.dataset.cat; return tabPhotos(box); }
+    const uf = e.target.closest("[data-unf]"); if (uf) { uf.dataset.unf === "_all" ? f.clear() : f.delete(uf.dataset.unf); return tabPhotos(box); }
+    const tg = e.target.closest("[data-tog]"); if (tg) { const n = tg.dataset.tog; ctx.closed.has(n) ? ctx.closed.delete(n) : ctx.closed.add(n); return tabPhotos(box); }
+    if (e.target.closest("#catNew")) { const v = cleanSeg(prompt("New category name:")); if (!v) return; if (nodes.includes(v)) return toast(`“${v}” already exists`); addCat(v); toast(`Added “${v}” — select photos and use Move to category`); return tabPhotos(box); }
+    const nm = e.target.closest("[data-nm]"); if (nm) { const n = nm.dataset.nm, name = lastSeg(n), parent = segs(n).slice(0, -1).join(SEP);
+      return menu(nm, [
+        { label: "Add a subcategory", fn: () => { const v = cleanSeg(prompt(`New subcategory inside “${nice(n)}”:`)); if (!v) return; addCat(n + SEP + v); ctx.closed.delete(n); toast(`Added “${v}”`); tabPhotos(box); } },
+        { label: "Rename", fn: async () => { const v = cleanSeg(prompt(`Rename “${name}” to:`, name)); if (!v || v === name) return; const to = parent ? parent + SEP + v : v;
+          if (nodes.includes(to) && !confirm(`“${nice(to)}” already exists. Merge them?`)) return;
+          try { const k = await remapCats(n, c => to + c.slice(n.length)); if (ctx.closed.delete(n)) ctx.closed.add(to); toast(`Renamed to “${v}”${k ? ` (${k} photo${k === 1 ? "" : "s"})` : ""}`); tabPhotos(box); } catch (er) { toast("Couldn’t rename — check your connection"); } } },
+        { label: "Show only this", fn: () => { f.clear(); f.add(n); tabPhotos(box); } },
+        { label: "Select its photos", fn: () => { ctx.photos.forEach(p => under(p.category, n) && sel.add(p.id)); tabPhotos(box); } },
+        "hr",
+        { label: `Remove “${name}”`, danger: true, fn: async () => { const k = counts[n] || 0; if (!await confirmBox(`Remove the category “${name}”?`, k ? `No photos are deleted. Its ${k} photo${k === 1 ? "" : "s"}${childrenOf(n, nodes).length ? " and subcategories" : ""} move up to ${parent ? `“${lastSeg(parent)}”` : "the top level"}.` : "It’s empty, so nothing else changes.", "Remove")) return;
+          try { await remapCats(n, c => [parent, c.slice(n.length + SEP.length)].filter(Boolean).join(SEP)); toast(`Removed “${name}”`); tabPhotos(box); } catch (er) { toast("Couldn’t remove — check your connection"); } } }
+      ]), placePop(nm); }
     const ph = e.target.closest("[data-p]");
     if (ph) {
       const id = ph.dataset.p;
@@ -352,20 +409,13 @@ function tabPhotos(box) {
       }
       return lightbox(id, shown.map(p => p.id));
     }
-    if (e.target.closest("#catRen")) {
-      const old = curSub || curParent, nn = cleanCat(prompt(`Rename the ${curSub ? "subcategory" : "category"} “${old}” to:`, old)); if (!nn || nn === old) return;
-      const list = curSub ? ctx.photos.filter(p => p.category === joinCat(curParent, curSub)) : ctx.photos.filter(p => p.category === curParent || String(p.category || "").startsWith(curParent + SEP));
-      const newCat = p => curSub ? joinCat(curParent, nn) : joinCat(nn, catParts(p.category)[1]);
-      try { await fb.putMany(list.map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: newCat(p) } }))); list.forEach(p => p.category = newCat(p)); ctx.cat = curSub ? "=" + joinCat(curParent, nn) : nn; toast(`Renamed to “${nn}” (${list.length} photo${list.length === 1 ? "" : "s"})`); if (ctx.R.shared) publishSoon(); tabPhotos(box); } catch (er) { toast("Couldn’t rename — check your connection"); }
-      return;
-    }
     if (e.target.closest("#selAll")) { if (shown.every(p => sel.has(p.id)) && sel.size) sel.clear(); else shown.forEach(p => sel.add(p.id)); return tabPhotos(box); }
     if (e.target.closest("#bClr")) { sel.clear(); return tabPhotos(box); }
-    if (e.target.closest("#bMove")) { const n = sel.size, first = ctx.photos.find(p => sel.has(p.id)); const c = await catPicker(`Move ${n} photo${n > 1 ? "s" : ""}`, first?.category || (curParent ? cat.replace(/^=/, "") : "")); if (c === null) return;
-      try { await fb.putMany([...sel].map(id => ctx.photos.find(p => p.id === id)).filter(Boolean).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: c } }))); toast(c ? `Moved ${n} to ${c}` : "Removed from categories"); sel.clear(); if (ctx.R.shared) publishSoon(); } catch (er) { toast("Couldn’t move — check your connection"); } return; }
+    if (e.target.closest("#bMove")) { const n = sel.size, first = ctx.photos.find(p => sel.has(p.id)); const c = await catPicker(`Move ${n} photo${n > 1 ? "s" : ""}`, first?.category || one); if (c === null) return;
+      try { await fb.putMany([...sel].map(id => ctx.photos.find(p => p.id === id)).filter(Boolean).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: c } }))); toast(c ? `Moved ${n} to ${nice(c)}` : "Removed from categories"); sel.clear(); if (ctx.R.shared) publishSoon(); } catch (er) { toast("Couldn’t move — check your connection"); } return; }
     if (e.target.closest("#bHide") || e.target.closest("#bShow")) { const h = !!e.target.closest("#bHide"); await fb.putMany([...sel].map(id => ctx.photos.find(p => p.id === id)).filter(Boolean).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, hidden: h } }))); toast(h ? "Hidden from the client page" : "Shown on the client page"); sel.clear(); if (ctx.R.shared) publishSoon(); return; }
     if (e.target.closest("#bRen")) {
-      const sel2 = ctx.photos.filter(p => sel.has(p.id)); const base = prompt(`Name for these ${sel2.length} photos (they’ll be numbered, e.g. “North slope 01”):`, cat !== "all" && !cat.startsWith("_") ? cat : "")?.trim(); if (!base) return;
+      const sel2 = ctx.photos.filter(p => sel.has(p.id)); const base = prompt(`Name for these ${sel2.length} photos (they’ll be numbered, e.g. “North slope 01”):`, lastSeg(one))?.trim(); if (!base) return;
       const pad = String(sel2.length).length < 2 ? 2 : String(sel2.length).length, clean = base.replace(/[\\/:*?"<>|]/g, "");
       try { await fb.putMany(sel2.map((p, i) => { const ext = ((p.name || "").match(/\.[a-z0-9]{2,5}$/i) || [".jpg"])[0]; return { path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, name: `${clean} ${String(i + 1).padStart(pad, "0")}${ext}` } }; })); toast(`Renamed ${sel2.length} photo${sel2.length > 1 ? "s" : ""}`); sel.clear(); if (ctx.R.shared) publishSoon(); }
       catch (er) { toast("Couldn’t rename — check your connection"); }
@@ -375,12 +425,11 @@ function tabPhotos(box) {
     const sb = e.target.closest("#sortBtn"); if (sb) menu(sb, [{ label: "Sort by file name", fn: () => reorder([...ctx.photos].sort((a, b) => (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }))) }, { label: "Sort by time taken", fn: () => reorder([...ctx.photos].sort((a, b) => (a.takenAt || 0) - (b.takenAt || 0))) }, { label: "Group by category", fn: () => { const cs = catsInUse(); reorder([...ctx.photos].sort((a, b) => (a.category ? cs.indexOf(a.category) : 999) - (b.category ? cs.indexOf(b.category) : 999) || (a.order ?? 0) - (b.order ?? 0))); } }]);
   };
   box.onchange = async e => {
-    if (e.target.id === "bCat" && e.target.value) { let c = e.target.value; if (c === "_new") { c = prompt("New category name:")?.trim(); if (!c) return tabPhotos(box); }
-      await fb.putMany([...sel].map(id => ctx.photos.find(p => p.id === id)).filter(Boolean).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: c } }))); toast(`Moved ${sel.size} to ${c}`); sel.clear(); if (ctx.R.shared) publishSoon(); }
+    const fc = e.target.closest("[data-f]"); if (fc) { const k = fc.dataset.f; if (k === "_all") f.clear(); else if (fc.checked) { [...f].forEach(x => { if (!x.startsWith("_") && !k.startsWith("_") && under(x, k)) f.delete(x); }); f.add(k); } else f.delete(k); return tabPhotos(box); }
     if (e.target.id === "bFind" && e.target.value) { const f = ctx.R.findings.find(x => x.id === e.target.value); f.photoIds = [...new Set([...(f.photoIds || []), ...ctx.photos.filter(p => sel.has(p.id)).map(p => p.id)])]; change(); toast(`Added ${sel.size} photo${sel.size > 1 ? "s" : ""} to “${f.title || "finding"}”`); sel.clear(); tabPhotos(box); }
   };
   // drag to reorder
-  const grid = $("#pgrid"); if (!grid || cat !== "all") return; let dragId = null;
+  const grid = $("#pgrid"); if (!grid || !noFilt) return; let dragId = null;
   grid.addEventListener("dragstart", e => { const p = e.target.closest("[data-p]"); if (!p) return; dragId = p.dataset.p; p.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", dragId); });
   grid.addEventListener("dragend", () => { dragId = null; $$(".ph", grid).forEach(x => x.classList.remove("dragging", "dropbefore")); });
   grid.addEventListener("dragover", e => { if (!dragId) return; e.preventDefault(); const p = e.target.closest("[data-p]"); $$(".ph", grid).forEach(x => x.classList.toggle("dropbefore", x === p && p.dataset.p !== dragId)); });
@@ -449,8 +498,7 @@ function lightbox(id, order) {
      <div class="side-ed"><div class="row"><h2 style="margin-right:auto">Photo ${ctx.photos.indexOf(p) + 1} <small class="sub">of ${ctx.photos.length}</small></h2><button class="icon-btn" data-x aria-label="Close">${ico("x")}</button></div>
       <label class="f">File name <small>(used when your client downloads it)</small><input id="lbName" value="${esc(p.name || "")}"></label>
       <label class="f">Caption<textarea id="lbCap" rows="3" placeholder="What does this photo show?">${esc(p.caption || "")}</textarea></label>
-      <div class="grid2"><label class="f">Category<input id="lbCat" list="catList" value="${esc(catParts(p.category)[0])}" placeholder="e.g. Building 1"><datalist id="catList">${parentsInUse().map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
-      <label class="f">Subcategory<input id="lbSub" list="subList" value="${esc(catParts(p.category)[1])}" placeholder="e.g. North slope"><datalist id="subList">${subsOf(catParts(p.category)[0]).map(c => `<option value="${esc(c)}">`).join("")}</datalist></label></div>
+      <div class="f"><span style="font-weight:600;font-size:13px">Category</span><div id="lbCatEd"></div></div>
       <label class="chk"><input type="checkbox" id="lbCov" ${p.id === R.coverPhotoId ? "checked" : ""}> Use as the cover photo</label>
       <label class="chk"><input type="checkbox" id="lbHid" ${p.hidden ? "checked" : ""}> Hide from the client</label>
       ${(R.findings || []).length ? `<div><div class="sub" style="font-weight:600;margin-bottom:6px">Shown in findings</div>${R.findings.map((f, k) => `<label class="chk" style="margin-bottom:4px"><input type="checkbox" data-fid="${esc(f.id)}" ${(f.photoIds || []).includes(p.id) ? "checked" : ""}> ${k + 1}. ${esc(f.title || "Finding")}</label>`).join("")}</div>` : ""}
@@ -459,9 +507,7 @@ function lightbox(id, order) {
       <p class="mini">Tip: ← and → move between photos.</p></div>`;
     $("#lbCap", lb).oninput = e => { p.caption = e.target.value; savePhoto(p); };
     $("#lbName", lb).oninput = e => { const ext = ((p.name || "").match(/\.[a-z0-9]{2,5}$/i) || [""])[0]; let v = e.target.value.replace(/[\\/:*?"<>|]/g, "").trim(); p.name = v && ext && !/\.[a-z0-9]{2,5}$/i.test(v) ? v + ext : v || p.name; savePhoto(p); };
-    const setCat = () => { const a = cleanCat($("#lbCat", lb).value); p.category = a ? joinCat(a, cleanCat($("#lbSub", lb).value)) : ""; savePhoto(p); };
-    $("#lbCat", lb).oninput = () => { setCat(); $("#subList", lb).innerHTML = subsOf(cleanCat($("#lbCat", lb).value)).map(c => `<option value="${esc(c)}">`).join(""); };
-    $("#lbSub", lb).oninput = setCat;
+    levelEd($("#lbCatEd", lb), p.category, v => { p.category = v; savePhoto(p); });
     $("#lbHid", lb).onchange = e => { p.hidden = e.target.checked; savePhoto(p, true); };
     $("#lbCov", lb).onchange = e => { R.coverPhotoId = e.target.checked ? p.id : ""; change(); };
     $$("[data-fid]", lb).forEach(c => c.onchange = () => { const f = R.findings.find(x => x.id === c.dataset.fid); f.photoIds = c.checked ? [...new Set([...(f.photoIds || []), p.id])] : (f.photoIds || []).filter(x => x !== p.id); change(); });
@@ -647,11 +693,11 @@ function pickPhotos({ title = "Choose photos", multi = true, selected = [] } = {
       foot: `${multi ? `<span class="sub" id="ppN" style="margin-right:auto">${sel.size} selected</span>` : ""}<button class="btn" data-close>Cancel</button>${multi ? `<button class="btn pri" id="ppOk">Use these photos</button>` : ""}`,
       onMount: (ov, close) => {
         let cat = "all";
-        const cats = [...new Set(ctx.photos.map(p => p.category).filter(Boolean))];
+        const cats = allNodes().filter(n => ctx.photos.some(p => under(p.category, n)));
         const draw = () => {
           const pc = $("#ppc", ov); if (!pc) return;
-          pc.innerHTML = cats.length ? ["all", ...cats].map(c => `<button class="chip ${c === cat ? "on" : ""}" data-c="${esc(c)}">${c === "all" ? "All" : esc(c)}</button>`).join("") : "";
-          $("#pp", ov).innerHTML = ctx.photos.filter(p => cat === "all" || p.category === cat).map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}">${multi ? `<input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} tabindex="-1">` : ""}<img loading="lazy" src="${esc(p.thumbUrl)}" alt=""><div class="cap"><b>${ctx.photos.indexOf(p) + 1}</b> ${esc(p.caption || p.category || p.name)}</div></div>`).join("");
+          pc.innerHTML = cats.length ? ["all", ...cats].map(c => `<button class="chip ${c === cat ? "on" : ""}" data-c="${esc(c)}">${c === "all" ? "All" : esc(nice(c))}</button>`).join("") : "";
+          $("#pp", ov).innerHTML = ctx.photos.filter(p => cat === "all" || under(p.category, cat)).map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}">${multi ? `<input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} tabindex="-1">` : ""}<img loading="lazy" src="${esc(p.thumbUrl)}" alt=""><div class="cap"><b>${ctx.photos.indexOf(p) + 1}</b> ${esc(p.caption || p.category || p.name)}</div></div>`).join("");
         };
         draw();
         ov.addEventListener("click", e => {
