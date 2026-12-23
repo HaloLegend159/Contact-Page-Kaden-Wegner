@@ -245,7 +245,7 @@ async function loadReport(t) {
   photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: full(p.t), webUrl: full(p.m), origUrl: full(p.o) }));
   byId = Object.fromEntries(photos.map(p => [p.id, p]));
   document.title = `${pub.title || "Inspection Report"}${pub.site ? " — " + pub.site.split("\n")[0] : ""} · SkyGUARD`;
-  pub.published ? (qs.get("view") === "photos" ? drawPhotos() : drawReport()) : drawProgress();
+  pub.published ? (qs.get("view") === "photos" ? drawPhotos() : drawReport()) : (pub.photosShared && qs.get("view") === "photos" ? drawPhotos() : drawProgress());
 }
 function stepsHTML(stage, log) {
   return `<div class="track">${SG.STAGES.map((s, i) => `<div class="tstep ${i < stage || (i === stage && i === 5) ? "done" : ""} ${i === stage && i < 5 ? "cur" : ""}"><i>${i < stage || (i === 5 && stage === 5) ? "✓" : i + 1}</i><div><b>${esc(s.t)}</b><span>${i === stage && i < 5 ? esc(s.c) : log?.[i] && i <= stage ? "Completed " + fmtD(log[i]) : esc(s.c)}</span></div></div>`).join("")}</div>`;
@@ -258,6 +258,7 @@ function drawProgress() {
     <div class="pbar"><i style="width:${pct}%"></i></div><div class="mute" style="font-size:14px;margin-bottom:20px">${esc(SG.STAGES[st].t)} · step ${st + 1} of 6</div>
     ${stepsHTML(st, p.stageLog)}
     ${p.stageNote ? `<div class="note"><b>A note from us:</b> ${esc(p.stageNote)}</div>` : ""}
+    ${p.photosShared && gal().length ? `<a class="btn pri" style="margin-top:18px" href="?r=${encodeURIComponent(qs.get("r"))}&view=photos${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}">See your ${gal().length} photos</a>` : ""}
     <p class="mute" style="font-size:14px;margin:20px 0 0">Keep this link — your finished report, photos and downloads will appear right here. This page updates on its own.</p></div></div></main>`;
 }
 function drawReport() {
@@ -331,7 +332,7 @@ function drawPhotos() {
   document.title = `Photos — ${(p.site || p.title || "").split("\n")[0]} · SkyGUARD`;
   app.innerHTML = `<div class="plain-hero" ${cov ? `style="background:linear-gradient(180deg,rgba(14,42,71,.72),rgba(8,22,38,.95)),url('${esc(safeUrl(cov.webUrl))}') center/cover"` : ""}><div class="wrap"><div class="eyebrow">Photo gallery</div>
      <h1 style="font-size:clamp(26px,5vw,40px);margin:8px 0 6px">${esc((p.site || "").split("\n")[0] || p.title || "Inspection photos")}</h1><div style="color:#d6e2ef;font-size:16px">${G.length} photos${p.inspectionDate ? " · captured " + fmtLong(p.inspectionDate) : ""}${p.number ? " · " + esc(p.number) : ""}</div>
-     <div class="row" style="margin-top:18px">${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a></div></div></div>
+     <div class="row" style="margin-top:18px">${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}${p.published ? `<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a>` : ""}</div></div></div>
    <main><div class="wrap">${backToOrder()}<p class="mute" style="margin:0 0 14px;font-size:15px">Tap a photo to see it full screen. Use <b>Original</b> there to save the full-resolution file, or download a whole category below.</p>${G.length ? `<div id="gal"></div>` : `<div class="card pad">Photos will appear here soon.</div>`}</div></main>`;
   if (G.length) drawGallery();
   app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => x.category === galCat)); };
@@ -406,7 +407,7 @@ async function loadOrder(t) {
   const o = await getOne("public_orders/" + t); if (!o) return gone();
   await SG.setSettings({ ...SG.DEFAULTS, ...(o.settings || {}) }); setBiz(o.settings);
   const r = o.report, photosOnly = r?.photosOnly, from = "&from=" + encodeURIComponent(t);
-  if (r?.published && r.token) { try { const pub = await getOne("public_reports/" + r.token); if (pub) { P = pub; photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: (/^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t), webUrl: (/^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m), origUrl: (/^(https?:|blob:|data:)/.test(p.o) ? p.o : pub.ub + p.o) })); byId = Object.fromEntries(photos.map(p => [p.id, p])); } } catch (e) { } }
+  if ((r?.published || r?.photosShared) && r.token) { try { const pub = await getOne("public_reports/" + r.token); if (pub) { P = pub; photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: (/^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t), webUrl: (/^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m), origUrl: (/^(https?:|blob:|data:)/.test(p.o) ? p.o : pub.ub + p.o) })); byId = Object.fromEntries(photos.map(p => [p.id, p])); } } catch (e) { } }
   const steps = ["Scheduled", "Flight complete", photosOnly ? "Photos delivered" : "Report delivered", "Final invoiced", "Paid"];
   const cur = o.steps.indexOf(false), G = gal();
   document.title = `My Order${o.number ? " #" + o.number : ""} · ${o.settings?.biz?.name || "SkyGuard"}`;
@@ -422,13 +423,13 @@ async function loadOrder(t) {
     <section class="card pad"><h2 style="margin-bottom:14px">Status</h2>
      <div class="ostatus">${steps.map((s2, i) => `<div class="os ${o.steps[i] ? "done" : ""} ${i === cur && !o.cancelled ? "cur" : ""}"><i>${o.steps[i] ? "✓" : i + 1}</i><span>${s2}</span></div>`).join("")}</div>
      ${r && !r.published && r.stage < 5 && o.steps[1] ? `<div class="note">${esc(SG.STAGES[r.stage || 0].t)}${r.expectedDate ? ` — due ${fmtLong(r.expectedDate)}` : ""}.${r.stageNote ? " " + esc(r.stageNote) : ""}</div>` : ""}
-     ${!o.steps[0] && !o.cancelled ? `<div class="note">We’ll confirm a flight date with you soon.</div>` : ""}</section>
+     ${!o.steps[0] && !o.steps[1] && !o.cancelled ? `<div class="note">We’ll confirm a flight date with you soon.</div>` : ""}</section>
     <div class="sumgrid" style="margin-top:16px">
      <section class="card pad"><h2 style="margin-bottom:10px">Flight</h2>${o.dueDate ? `<div class="mute" style="font-size:14px;margin-bottom:6px">${photosOnly ? "Photos" : "Report"} due <b style="color:var(--ink)">${fmtLong(o.dueDate)}</b></div>` : ""}${flight ? `<b style="font-size:18px">${esc(flight)}</b><p class="mute" style="margin:6px 0 0;font-size:14px">${o.steps[1] ? "Flight complete — thank you!" : "Flights depend on the weather. If conditions aren’t safe we’ll reach out to reschedule."}</p>` : `<p class="mute" style="margin:0">Not scheduled yet.</p>`}
       ${o.scope ? `<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:600">What’s included</summary><p class="mute" style="font-size:14px">${esc(o.scope.summary)}</p><ul style="margin:0;padding-left:20px;font-size:14px">${o.scope.deliverables.map(x => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</section>
      <section class="card pad"><h2 style="margin-bottom:10px">${photosOnly ? "Your photos" : "Your report"}</h2>
-      ${r?.published && r.token ? `<div class="dl">
-        ${!photosOnly ? `<a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>View the report</b><small>Findings, annotated photos and recommendations</small></span></a>` : ""}
+      ${(r?.published || r?.photosShared) && r.token ? `<div class="dl">
+        ${!photosOnly && r.published ? `<a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>View the report</b><small>Findings, annotated photos and recommendations</small></span></a>` : ""}
         ${r.pdfUrl ? `<a href="${esc(safeUrl(r.pdfUrl))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>Download the PDF report</b><small>Print it or send it to your insurer</small></span></a>` : ""}
         ${G.length ? `<a class="${photosOnly ? "main-dl" : ""}" href="?r=${encodeURIComponent(r.token)}&view=photos${from}"><span class="ic">${ico("link")}</span><span><b>See all ${G.length} photos</b><small>Browse full screen, by roof section</small></span></a>
         <button id="oZip"><span class="ic">${ico("zip")}</span><span><b>Download all photos</b><small>${G.length} originals · ${fmtSize(G.reduce((s, x) => s + (x.size || 0), 0))} · ZIP</small></span></button>` : ""}</div>`
