@@ -204,12 +204,42 @@ footer b{color:var(--ink)}
 .amt{font-size:34px;font-weight:800;letter-spacing:-.02em}
 .center{min-height:60vh;display:grid;place-items:center;text-align:center;padding:30px}
 @media print{.top,.no-print,footer{display:none!important}body{background:#fff}.card{box-shadow:none}}
-.gfilter{border:1px solid rgba(127,127,127,.25);border-radius:14px;margin-bottom:14px;background:rgba(127,127,127,.04)}
-.gf-h{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:left}.gf-h .mute{margin-left:auto;font-size:14px}
-.gf-b{padding:0 8px 10px}.tnode{display:flex;align-items:center;padding-left:calc(var(--d) * 18px)}
-.tw{width:24px;height:32px;border:0;background:none;color:inherit;opacity:.6;cursor:pointer;flex:none}.tw:disabled{cursor:default}
-.tchk{display:flex;align-items:center;gap:10px;flex:1;min-height:36px;padding:0 6px;cursor:pointer;border-radius:8px}.tchk:hover{background:rgba(127,127,127,.08)}
-.tchk input{width:18px;height:18px;margin:0;flex:none}.tchk .tn{flex:1}.tchk .n{opacity:.6;font-size:13px;font-weight:600}
+.wrap.wide{max-width:1360px}
+.gpage{display:grid;grid-template-columns:250px minmax(0,1fr);gap:26px;align-items:start}
+.gnav{position:sticky;top:14px;max-height:calc(100vh - 28px);display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:12px 8px 10px}
+.gnav-h{display:flex;align-items:center;justify-content:space-between;padding:0 8px 8px;font-size:15px}.gnav-x{display:none;border:0;background:none;font-size:18px;cursor:pointer;color:var(--mute)}
+.gnav-l{overflow:auto;scrollbar-width:thin;flex:1;min-height:0}
+.gn{display:flex;align-items:center;gap:8px;padding:0 8px 0 calc(8px + var(--d,0) * 16px);min-height:32px;border-radius:8px;font-size:14px}
+.gn:hover{background:#f2f5f8}.gn input{width:15px;height:15px;margin:0;flex:none;accent-color:var(--accent)}
+.gn a{flex:1;min-width:0;color:var(--ink);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:5px 0}
+.gn[style*="--d:0"] a{font-weight:700}.gn a.on{color:var(--accent);font-weight:700}
+.gn .c{font-size:12px;color:var(--mute);font-weight:600}.gn.gn-all{margin-bottom:4px;border-bottom:1px solid var(--line);border-radius:8px 8px 0 0;padding-bottom:4px}
+.gnav-tip{font-size:12px;color:var(--mute);margin:8px 8px 0;line-height:1.4}
+.gbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:16px}.gbar .sp{flex:1}.gnav-btn{display:none}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:9px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}.chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.gcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;margin-bottom:28px}
+.gcard{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow);text-decoration:none;color:var(--ink);transition:transform .15s,box-shadow .15s}
+.gcard:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(16,30,46,.12)}
+.mos{display:grid;aspect-ratio:16/10;gap:2px;background:#dfe6ed}.mos img{width:100%;height:100%;object-fit:cover;display:block;min-height:0}
+.mos.m2,.mos.m4{grid-template-columns:1fr 1fr}.mos.m3{grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr}.mos.m3 img:first-child{grid-row:span 2}.mos.m4{grid-template-rows:1fr 1fr}
+.gcard-t{display:flex;flex-direction:column;padding:10px 14px 12px}.gcard-t b{font-size:16px}.gcard-t small{color:var(--mute);font-size:13px}
+.gsec{scroll-margin-top:14px}.gsec.d1{background:#fff;border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:6px 18px 18px;margin-bottom:22px}
+.gsec.d2,.gsec.d3{margin-top:14px;padding-top:4px;border-top:1px solid var(--line)}.gsec.d3{margin-left:14px;border-top-style:dashed}
+.gsec-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0}
+.gsec-t{display:flex;align-items:center;gap:8px;border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left;min-width:0}
+.gsec-t .car{width:18px;color:var(--mute);font-size:13px;flex:none}
+.gsec-n{display:flex;flex-direction:column;line-height:1.25}.gsec-n small{font-size:12px;color:var(--mute);font-weight:600}
+.gsec.d1>.gsec-h .gsec-n b{font-size:22px;letter-spacing:-.01em}.gsec.d2>.gsec-h .gsec-n b{font-size:17px}.gsec.d3>.gsec-h .gsec-n b{font-size:15px}
+.gsec-m{color:var(--mute);font-size:13px;margin-right:auto}
+.gsec-sub{font-size:13px;font-weight:700;color:var(--mute);margin:4px 0 8px;text-transform:uppercase;letter-spacing:.04em}
+.gsec .gal{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+.showall{margin-top:10px;width:100%;min-height:40px}
+@media (max-width:960px){.gpage{grid-template-columns:1fr}.gnav-btn{display:inline-flex}
+  .gnav{display:none;position:fixed;inset:auto 0 0 0;top:auto;max-height:78vh;z-index:60;border-radius:18px 18px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.25);padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .gpage.navopen .gnav{display:flex}.gnav-x{display:block}
+  .gbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;margin-top:-8px}
+  .gsec.d1{padding:4px 12px 14px}.gsec.d3{margin-left:6px}.gsec .gal{grid-template-columns:repeat(3,1fr);gap:5px}.gbar{gap:6px}.gbar>.mute{font-size:13px}.gbar [data-colall]{margin-left:auto}.gcount{display:none}.gbar .sp{display:none}.gcards{grid-template-columns:repeat(2,1fr);gap:10px}.gcard-t b{font-size:14px}}
 </style>
 </head>
 <body>
@@ -339,37 +369,77 @@ function drawPhotos() {
   app.innerHTML = `<div class="plain-hero" ${cov ? `style="background:linear-gradient(180deg,rgba(14,42,71,.72),rgba(8,22,38,.95)),url('${esc(safeUrl(cov.webUrl))}') center/cover"` : ""}><div class="wrap"><div class="eyebrow">Photo gallery</div>
      <h1 style="font-size:clamp(26px,5vw,40px);margin:8px 0 6px">${esc((p.site || "").split("\n")[0] || p.title || "Inspection photos")}</h1><div style="color:#d6e2ef;font-size:16px">${G.length} photos${p.inspectionDate ? " · captured " + fmtLong(p.inspectionDate) : ""}${p.number ? " · " + esc(p.number) : ""}</div>
      <div class="row" style="margin-top:18px">${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}${p.published ? `<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a>` : ""}</div></div></div>
-   <main><div class="wrap">${backToOrder()}<p class="mute" style="margin:0 0 14px;font-size:15px">Tap a photo to see it full screen. Use <b>Original</b> there to save the full-resolution file, or download a whole category below.</p>${G.length ? `<div id="gal"></div>` : `<div class="card pad">Photos will appear here soon.</div>`}</div></main>`;
+   <main><div class="wrap wide">${backToOrder()}<p class="mute" style="margin:0 0 14px;font-size:15px">Photos are grouped by area. Tap any photo to see it full screen and save the full-resolution original, or download a whole group with its <b>Download</b> button.</p>${G.length ? `<div id="gal"></div>` : `<div class="card pad">Photos will appear here soon.</div>`}</div></main>`;
   if (G.length) drawGallery();
-  app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(inGalF)); };
+  app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(inGalF), [...galF].map(k => cLast(k)).join(", ")); };
 }
-let galF = new Set(), galClosed = new Set(), galShow = 60, galIds = [], galOpen = false;
-/* categories nest to any depth: "Building 1 / North slope / Vents". Tick any number to filter. */
+let galF = new Set(), galClosed = new Set(), galMoreSet = new Set(), galIds = [], galNavOpen = false, galSpy = null;
+/* categories nest to any depth: "Building 1 / North slope / Vents" — the page is laid out as sections that follow them */
 const CSEP = " / ", cSegs = c => String(c || "").split(CSEP).map(x => x.trim()).filter(Boolean), cLast = c => cSegs(c).slice(-1)[0] || "";
 const cUnder = (path, node) => !!path && (path === node || path.startsWith(node + CSEP));
-const inGalF = p => !galF.size || [...galF].some(k => cUnder(p.category, k));
+const inGalF = p => !galF.size || [...galF].some(k => cUnder(catOf(p), k));
+const OTHER = "Other photos", catOf = p => (cSegs(p.category).length && p.category !== "General") ? cSegs(p.category).join(CSEP) : OTHER;
+const SEC_LIMIT = 12;
+function galTree(G) { // nodes in the order their first photo appears, so your photo order decides the section order
+  const root = { path: "", kids: [], direct: [], all: [] }, map = { "": root };
+  G.forEach(p => { const a = cSegs(catOf(p)); let cur = root; root.all.push(p);
+    for (let i = 1; i <= a.length; i++) { const k = a.slice(0, i).join(CSEP); if (!map[k]) { map[k] = { path: k, name: a[i - 1], depth: i, kids: [], direct: [], all: [], parent: cur }; cur.kids.push(map[k]); } cur = map[k]; cur.all.push(p); }
+    cur.direct.push(p); });
+  const o = root.kids.findIndex(n => n.path === OTHER); if (o >= 0 && root.kids.length > 1) root.kids.push(...root.kids.splice(o, 1)); // "Other photos" last
+  return { root, map };
+}
 function drawGallery() {
-  const G = gal(), nodeSet = new Set(), counts = {};
-  G.forEach(p => { const a = cSegs(p.category); for (let i = 1; i <= a.length; i++) { const k = a.slice(0, i).join(CSEP); nodeSet.add(k); counts[k] = (counts[k] || 0) + 1; } });
-  const nodes = [...nodeSet].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
-  const kidsOf = n => nodes.filter(x => n ? x.startsWith(n + CSEP) && cSegs(x).length === cSegs(n).length + 1 : cSegs(x).length === 1);
-  [...galF].forEach(k => { if (!nodeSet.has(k)) galF.delete(k); });
-  const list = G.filter(inGalF); galIds = list.map(p => p.id);
-  const row = n => { const kids = kidsOf(n), on = galF.has(n), implied = !on && [...galF].some(k => k !== n && cUnder(n, k)), closed = galClosed.has(n);
-    return `<div class="tnode" style="--d:${cSegs(n).length - 1}"><button class="tw" data-tog="${esc(n)}" ${kids.length ? "" : "disabled"} aria-label="${closed ? "Expand" : "Collapse"}">${kids.length ? (closed ? "▸" : "▾") : ""}</button><label class="tchk"><input type="checkbox" data-gf="${esc(n)}" ${on || implied ? "checked" : ""} ${implied ? "disabled" : ""}><span class="tn">${esc(cLast(n))}</span><span class="n">${counts[n]}</span></label></div>${kids.length && !closed ? kids.map(row).join("") : ""}`; };
-  const many = nodes.length > 1 || (nodes.length === 1 && G.some(p => !cSegs(p.category).length));
-  $("#gal").innerHTML = `${many ? `<div class="gfilter"><button class="gf-h" id="gfTog" aria-expanded="${galOpen}"><b>Filter by category</b><span class="mute">${galF.size ? `${galF.size} selected · ${list.length} of ${G.length} photos` : `All ${G.length} photos`}</span><span>${galOpen ? "▴" : "▾"}</span></button>
-     ${galOpen ? `<div class="gf-b">${kidsOf("").map(row).join("")}<p class="mute" style="font-size:13px;margin:8px 4px 0">Tick as many as you like.</p></div>` : ""}
-     ${galF.size ? `<div class="chips" style="padding:0 12px 12px">${[...galF].map(k => `<button class="chip on" data-unf="${esc(k)}">${esc(cSegs(k).join(" › "))} ✕</button>`).join("")}<button class="chip" data-unf="_all">Clear filters</button></div>` : ""}</div>` : ""}
-   <div class="gal">${list.slice(0, galShow).map(p => `<button data-ph="${esc(p.id)}" data-set="gal" aria-label="Open photo ${p.n}"><img loading="lazy" src="${esc(safeUrl(p.thumbUrl))}" alt="${esc(p.caption || "Photo " + p.n)}"><span class="n">${p.n}</span>${p.caption ? `<span class="cp">${esc(p.caption)}</span>` : ""}</button>`).join("")}</div>
-   <div class="more-btn" style="gap:8px;flex-wrap:wrap">${galF.size ? `<button class="btn" id="zipCat">${ico("zip")} Download these ${list.length} photos</button>` : ""}<button class="btn" id="zipAll2">${ico("zip")} Download all ${G.length} photos</button></div>
-   ${list.length > galShow ? `<div class="more-btn"><button class="btn" id="galMore">Show ${Math.min(60, list.length - galShow)} more of ${list.length - galShow}</button></div>` : ""}`;
-  $("#gal").onclick = e => { if (e.target.closest("#gfTog")) { galOpen = !galOpen; return drawGallery(); }
-    const t = e.target.closest("[data-tog]"); if (t) { const n = t.dataset.tog; galClosed.has(n) ? galClosed.delete(n) : galClosed.add(n); return drawGallery(); }
-    const u = e.target.closest("[data-unf]"); if (u) { u.dataset.unf === "_all" ? galF.clear() : galF.delete(u.dataset.unf); galShow = 60; return drawGallery(); }
-    if (e.target.closest("#galMore")) { galShow += 60; drawGallery(); } };
-  $("#gal").onchange = e => { const c = e.target.closest("[data-gf]"); if (!c) return; const k = c.dataset.gf;
-    if (c.checked) { [...galF].forEach(x => { if (cUnder(x, k)) galF.delete(x); }); galF.add(k); } else galF.delete(k); galShow = 60; drawGallery(); };
+  const G = gal(), { root, map } = galTree(G), ids = {}; let sn = 0;
+  [...galF].forEach(k => { if (!map[k]) galF.delete(k); });
+  const walk = n => { ids[n.path] = "gs" + (++sn); n.kids.forEach(walk); }; root.kids.forEach(walk);
+  const flat = root.kids.length === 1 && root.kids[0].path === OTHER; // no categories at all
+  const showNode = n => !galF.size || [...galF].some(k => cUnder(n.path, k) || cUnder(k, n.path));
+  const inF = n => !galF.size || [...galF].some(k => cUnder(n.path, k));
+  const visAll = n => n.all.filter(inGalF);
+  const order = []; // the photos in the order they appear on the page — the full-screen viewer follows it
+  const tile = p => `<button data-ph="${esc(p.id)}" data-set="gal" aria-label="Open photo ${p.n}${p.caption ? ": " + esc(p.caption) : ""}"><img loading="lazy" src="${esc(safeUrl(p.thumbUrl))}" alt="${esc(p.caption || "Photo " + p.n)}"><span class="n">${p.n}</span>${p.caption ? `<span class="cp">${esc(p.caption)}</span>` : ""}</button>`;
+  const grid = (list, key) => { list.forEach(p => order.push(p.id)); const more = galMoreSet.has(key), cut = !more && list.length > SEC_LIMIT + 4;
+    return `<div class="gal">${(cut ? list.slice(0, SEC_LIMIT) : list).map(tile).join("")}</div>${cut ? `<button class="btn showall" data-more="${esc(key)}">Show all ${list.length} photos</button>` : more && list.length > SEC_LIMIT + 4 ? `<button class="btn showall" data-less="${esc(key)}">Show fewer</button>` : ""}`; };
+  const meta = n => { const v = visAll(n), sz = v.reduce((s, p) => s + (p.size || 0), 0), groups = n.kids.filter(showNode).length; return `${v.length} photo${v.length === 1 ? "" : "s"}${groups ? ` · ${groups} group${groups === 1 ? "" : "s"}` : ""}${sz ? ` · ${fmtSize(sz)}` : ""}`; };
+  const section = n => { if (!showNode(n)) return ""; const v = visAll(n); if (!v.length) return "";
+    const closed = galClosed.has(n.path), crumbs = n.depth > 1 ? cSegs(n.path).slice(0, -1).map(esc).join(" › ") : "", d = Math.min(n.depth, 3);
+    const direct = inF(n) ? n.direct.filter(inGalF) : [];
+    return `<section class="gsec d${d}" id="${ids[n.path]}" data-path="${esc(n.path)}"><div class="gsec-h"><button class="gsec-t" data-col="${esc(n.path)}" aria-expanded="${!closed}"><span class="car">${closed ? "▸" : "▾"}</span><span class="gsec-n">${crumbs ? `<small>${crumbs} ›</small>` : ""}<b>${esc(n.name)}</b></span></button><span class="gsec-m">${meta(n)}</span><button class="btn sm" data-zip="${esc(n.path)}" title="Download every photo in ${esc(n.name)} as a ZIP">${ico("zip")} Download</button></div>
+      ${closed ? "" : `<div class="gsec-b">${direct.length ? (n.kids.some(showNode) ? `<div class="gsec-sub">${esc(n.name)} — general</div>` : "") + grid(direct, n.path + "§") : ""}${n.kids.map(section).join("")}</div>`}</section>`; };
+  const navRow = n => { if (!n || !n.all.length) return ""; const on = galF.has(n.path), implied = !on && [...galF].some(k => k !== n.path && cUnder(n.path, k));
+    return `<div class="gn" style="--d:${n.depth - 1}"><input type="checkbox" data-gf="${esc(n.path)}" ${on || implied ? "checked" : ""} ${implied ? "disabled" : ""} aria-label="Show only ${esc(n.name)}"><a href="#${ids[n.path]}" data-jump="${ids[n.path]}">${esc(n.name)}</a><span class="c">${n.all.length}</span></div>${n.kids.map(navRow).join("")}`; };
+  const visible = G.filter(inGalF), topCards = root.kids.filter(showNode);
+  if (flat) { order.length = 0; $("#gal").innerHTML = `${grid(G, "_flat")}<div class="more-btn"><button class="btn" id="zipAll2">${ico("zip")} Download all ${G.length} photos</button></div>`; galIds = order; return bindGal(); }
+  const cards = topCards.length > 1 ? `<div class="gcards">${topCards.map(n => { const v = visAll(n), th = v.slice(0, 4); return `<a class="gcard" href="#${ids[n.path]}" data-jump="${ids[n.path]}"><span class="mos m${th.length}">${th.map(p => `<img loading="lazy" src="${esc(safeUrl(p.thumbUrl))}" alt="">`).join("")}</span><span class="gcard-t"><b>${esc(n.name)}</b><small>${meta(n)}</small></span></a>`; }).join("")}</div>` : "";
+  const body = root.kids.map(section).join("");
+  $("#gal").innerHTML = `<div class="gpage ${galNavOpen ? "navopen" : ""}"><aside class="gnav" id="gnav" aria-label="Photo categories"><div class="gnav-h"><b>Contents</b><button class="gnav-x" data-navx aria-label="Close">✕</button></div>
+      <div class="gn gn-all"><a href="#gtop" data-jump="gtop"><b>All photos</b></a><span class="c">${G.length}</span></div>
+      <div class="gnav-l">${root.kids.map(navRow).join("")}</div>
+      <p class="gnav-tip">Tap a name to jump there. Tick boxes to show only those groups.</p></aside>
+    <div class="gmain" id="gtop"><div class="gbar"><button class="btn sm gnav-btn" data-navx>☰ Contents</button>
+      ${galF.size ? `<span class="mute">Showing ${visible.length} of ${G.length}:</span>${[...galF].map(k => `<button class="chip on" data-unf="${esc(k)}">${esc(cSegs(k).join(" › "))} ✕</button>`).join("")}<button class="chip" data-unf="_all">Show everything</button>` : `<span class="mute gcount">${G.length} photos in ${root.kids.length} group${root.kids.length === 1 ? "" : "s"}</span>`}
+      <span class="sp"></span><button class="btn sm" data-colall>${galClosed.size ? "Expand all" : "Collapse all"}</button>${galF.size ? `<button class="btn sm" id="zipCat">${ico("zip")} Download these ${visible.length}</button>` : ""}</div>
+      ${cards}${body}</div></div>`;
+  galIds = order; bindGal(map);
+}
+function bindGal(map = {}) {
+  const box = $("#gal");
+  box.onclick = e => {
+    const j = e.target.closest("[data-jump]"); if (j) { e.preventDefault(); galNavOpen = false; box.querySelector(".gpage")?.classList.remove("navopen"); const t = document.getElementById(j.dataset.jump); if (t) { const sec = t.closest(".gsec"), p = sec?.dataset.path; if (p && [...galClosed].some(k => cUnder(p, k))) { [...galClosed].forEach(k => cUnder(p, k) && galClosed.delete(k)); drawGallery(); } document.getElementById(j.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "start" }); } return; }
+    const c = e.target.closest("[data-col]"); if (c) { const k = c.dataset.col; galClosed.has(k) ? galClosed.delete(k) : galClosed.add(k); return drawGallery(); }
+    if (e.target.closest("[data-colall]")) { if (galClosed.size) galClosed.clear(); else Object.values(map).forEach(n => n.depth === 1 && galClosed.add(n.path)); return drawGallery(); }
+    const m = e.target.closest("[data-more]"); if (m) { galMoreSet.add(m.dataset.more); return drawGallery(); }
+    const l = e.target.closest("[data-less]"); if (l) { galMoreSet.delete(l.dataset.less); drawGallery(); document.querySelector(`.gsec[data-path="${CSS.escape(l.dataset.less.replace(/§$/, ""))}"]`)?.scrollIntoView({ block: "start" }); return; }
+    const z = e.target.closest("[data-zip]"); if (z) { const k = z.dataset.zip; return zipAll(gal().filter(p => cUnder(catOf(p), k) && inGalF(p)), cSegs(k).join(" - ")); }
+    const u = e.target.closest("[data-unf]"); if (u) { u.dataset.unf === "_all" ? galF.clear() : galF.delete(u.dataset.unf); return drawGallery(); }
+    if (e.target.closest("[data-navx]")) { galNavOpen = !galNavOpen; box.querySelector(".gpage")?.classList.toggle("navopen", galNavOpen); return; }
+  };
+  box.onchange = e => { const c = e.target.closest("[data-gf]"); if (!c) return; const k = c.dataset.gf;
+    if (c.checked) { [...galF].forEach(x => { if (cUnder(x, k)) galF.delete(x); }); galF.add(k); } else galF.delete(k); const y = scrollY; drawGallery(); scrollTo(0, y); };
+  // highlight the section you're looking at in the contents
+  if (galSpy) galSpy.disconnect(); if (!window.IntersectionObserver) return;
+  galSpy = new IntersectionObserver(es => { es.forEach(en => { if (!en.isIntersecting) return; const id = en.target.id; box.querySelectorAll(".gn a").forEach(a => a.classList.toggle("on", a.dataset.jump === id)); const a = box.querySelector(`.gn a[data-jump="${id}"]`); if (a) { const nav = box.querySelector(".gnav-l"), r = a.getBoundingClientRect(), nr = nav.getBoundingClientRect(); if (r.top < nr.top || r.bottom > nr.bottom) a.scrollIntoView({ block: "nearest" }); } }); }, { rootMargin: "-10% 0px -80% 0px" });
+  box.querySelectorAll(".gsec").forEach(s => galSpy.observe(s));
 }
 const capOf = {};
 function lightbox(ids, i) {
@@ -400,12 +470,12 @@ async function makePdf() {
     SG.saveBlob(`${(P.title || "Inspection Report")}${P.site ? " - " + P.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf", blob); bz.done(`Done — ${fmtSize(blob.size)}. Check your downloads.`);
   } catch (e) { console.error(e); bz.done("Sorry — the PDF couldn’t be built on this device. Please contact us and we’ll send it."); }
 }
-async function zipAll(only) {
+async function zipAll(only, label) {
   if (!window.JSZip) return alert("The download tool is still loading — try again in a moment.");
   const G = only || gal(), total = G.reduce((s, p) => s + (p.size || 0), 0), LIMIT = 450e6;
   const parts = []; let curP = [], sz = 0; for (const p of G) { if (curP.length && sz + (p.size || 0) > LIMIT) { parts.push(curP); curP = []; sz = 0; } curP.push(p); sz += p.size || 0; } if (curP.length) parts.push(curP);
-  const bz = busy(parts.length > 1 ? `Downloading photos in ${parts.length} parts` : "Downloading all photos");
-  const base = `${(P.site || P.title || "SkyGuard photos").split("\n")[0]}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 80);
+  const bz = busy(parts.length > 1 ? `Downloading ${G.length} photos in ${parts.length} parts` : only ? `Downloading ${G.length} photo${G.length === 1 ? "" : "s"}${label ? " · " + label : ""}` : "Downloading all photos");
+  const base = `${(P.site || P.title || "SkyGuard photos").split("\n")[0]}${label ? " - " + label : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 120);
   let doneBytes = 0;
   try {
     for (let k = 0; k < parts.length; k++) {
