@@ -5,7 +5,7 @@ import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut as fbS
   from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch }
   from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject }
+import { getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject, updateMetadata }
   from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
 
 export const configured = !String(firebaseConfig.apiKey || "").startsWith("PASTE");
@@ -43,12 +43,15 @@ export async function putMany(items) { // [{path,data}] in chunks of 400
 }
 
 /* storage */
-export function upload(path, blob, contentType, onProgress, ctl) {
+/* "attachment" makes a plain link save the file under its real name instead of opening it */
+export const attachment = name => { const n = String(name || "file").replace(/[\r\n"]/g, ""); return `attachment; filename="${n.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(n)}`; };
+export function upload(path, blob, contentType, onProgress, ctl, extra) {
   return new Promise((resolve, reject) => {
-    const task = uploadBytesResumable(ref(st, path), blob, { contentType: contentType || blob.type || "application/octet-stream", cacheControl: "public,max-age=31536000" });
+    const task = uploadBytesResumable(ref(st, path), blob, { contentType: contentType || blob.type || "application/octet-stream", cacheControl: "public,max-age=31536000", ...(extra || {}) });
     if (ctl) ctl.cancel = () => task.cancel();
     task.on("state_changed", s => onProgress && onProgress(s.bytesTransferred / (s.totalBytes || 1)), reject,
       async () => resolve(await getDownloadURL(task.snapshot.ref)));
   });
 }
+export const setMeta = (path, meta) => updateMetadata(ref(st, path), meta);
 export const removeFile = path => deleteObject(ref(st, path)).catch(e => { if (e?.code !== "storage/object-not-found") throw e; });
