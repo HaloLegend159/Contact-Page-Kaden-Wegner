@@ -317,7 +317,7 @@ function drawProgress() {
 function drawReport() {
   const p = P, cov = byId[p.coverPhotoId] || photos[0], cond = SG.COND[p.condition];
   const pdfFile = (p.files || []).find(f => f.main) || (p.files || []).find(f => f.type === "application/pdf" && /report/i.test(f.name)) || null;
-  const repFiles = (p.files || []).filter(f => f.rp && f !== pdfFile), otherFiles = (p.files || []).filter(f => f !== pdfFile && !repFiles.includes(f)), multi = repFiles.length > 0;
+  const repFiles = (p.files || []).filter(f => (f.rp || f.main) && f !== pdfFile), otherFiles = (p.files || []).filter(f => f !== pdfFile && !repFiles.includes(f)), multi = repFiles.length > 0;
   const findings = p.findings || [], details = Object.entries(p.details || {});
   const sevCount = findings.reduce((m, f) => (m[f.severity] = (m[f.severity] || 0) + 1, m), {});
   app.innerHTML = `<div class="hero" style="${cov ? `background-image:url('${esc(safeUrl(cov.webUrl))}')` : ""}"><div class="wrap"><div class="eyebrow">Aerial inspection report</div><h1>${esc(p.title || "Inspection Report")}</h1><div class="addr">${esc((p.site || "").replace(/\n/g, ", "))}</div>
@@ -330,7 +330,7 @@ function drawReport() {
     <div class="card pad"><h2 style="margin-bottom:12px">Downloads</h2><div class="dl">
      ${pdfFile ? `<a class="main-dl" href="${esc(safeUrl(pdfFile.url))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>${multi ? esc(pdfFile.name.replace(/\.pdf$/i, "")) : "PDF report"}</b><small>${fmtSize(pdfFile.size)} · ${multi ? "PDF report" : "print or send to your insurer"}</small></span></a>`
       : `<button class="main-dl" id="mkPdf"><span class="ic">${ico("pdf")}</span><span><b>PDF report</b><small>Builds a printable copy on your device</small></span></button>`}
-     ${repFiles.map(f => `<a class="rep-dl" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>${esc(f.name.replace(/\.pdf$/i, ""))}</b><small>${fmtSize(f.size)} · PDF report</small></span></a>`).join("")}
+     ${repFiles.map(f => `<a class="rep-dl ${f.main ? "main-dl" : ""}" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>${esc(f.name.replace(/\.pdf$/i, ""))}</b><small>${fmtSize(f.size)} · PDF report</small></span></a>`).join("")}
      ${gal().length ? `<button id="zipAll"><span class="ic">${ico("zip")}</span><span><b>All photos, full resolution</b><small>${gal().length} photos · ${fmtSize(gal().reduce((s, x) => s + (x.size || 0), 0))} · ZIP</small></span></button>` : ""}
      ${otherFiles.map(f => `<a href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener" download><span class="ic">${ico("file")}</span><span><b>${esc(f.name)}</b><small>${fmtSize(f.size)}</small></span></a>`).join("")}
      ${(p.links || []).map(l => `<a href="${esc(safeUrl(l.url) === "#" && /^http:/.test(l.url) ? l.url : safeUrl(l.url))}" target="_blank" rel="noopener"><span class="ic">${ico("link")}</span><span><b>${esc(l.label || "Open link")}</b><small>${esc(String(l.url).replace(/^https?:\/\//, "").slice(0, 46))}</small></span></a>`).join("")}
@@ -594,7 +594,7 @@ async function loadOrder(t) {
      <section class="card pad"><h2 style="margin-bottom:10px">${photosOnly ? "Your photos" : "Your report"}</h2>
       ${o.locked && (r?.published || r?.photosShared) && r.token ? `<div class="note" style="margin:0 0 12px">Your ${photosOnly ? "photos are" : "report is"} ready — pay the invoice below to get ${photosOnly ? "them" : "it"}.</div><div class="dl"><a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>Your ${photosOnly ? "photos" : "report"}</b><small>Available after payment</small></span></a></div>`
       : (r?.published || r?.photosShared) && r.token ? `<div class="dl">
-        ${pdfs.length ? `<div class="dlh">${pdfs.length > 1 ? `Reports (${pdfs.length})` : "Report"}</div>${pdfs.map((f, i) => `<a class="${i === 0 ? "main-dl" : ""}" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>${esc(String(f.name || "Report").replace(/\.pdf$/i, ""))}</b><small>PDF report${f.size ? " · " + fmtSize(f.size) : ""}</small></span></a>`).join("")}` : ""}
+        ${pdfs.length ? `<div class="dlh">${pdfs.length > 1 ? `Reports (${pdfs.length})` : "Report"}</div>${pdfs.map((f, i) => `<a class="${f.main ? "main-dl" : ""}" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>${esc(String(f.name || "Report").replace(/\.pdf$/i, ""))}</b><small>PDF report${f.size ? " · " + fmtSize(f.size) : ""}</small></span></a>`).join("")}` : ""}
         ${!photosOnly && r.published && !pdfs.length ? `<a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>View the report</b><small>Findings, annotated photos and recommendations</small></span></a>` : ""}
         ${G.length ? `<div class="dlh">Photos</div>` : ""}
         ${G.length ? `<a class="${photosOnly && !pdfs.length ? "main-dl" : ""}" href="?r=${encodeURIComponent(r.token)}&view=photos${from}"><span class="ic">${ico("link")}</span><span><b>See all ${G.length} photos</b><small>Browse full screen, by roof section</small></span></a>
