@@ -1,5 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
-import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport, isLocked, lockOn, payInfo } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport, isLocked, lockOn, payInfo, lockSig } from "./core.js";
 
 const STAGES = SG.STAGES;
 export const CATS = ["Overview", "Front elevation", "Rear elevation", "Left elevation", "Right elevation", "Roof slopes", "Ridges & hips", "Valleys", "Flashing & penetrations", "Chimney", "Vents & pipe boots", "Gutters & downspouts", "Skylights", "Damage close-ups", "Siding & exterior", "Other"];
@@ -158,7 +158,7 @@ function openCtx(id, base, tab, opts) {
   if (!ctx || ctx.id !== id) {
     ctx?.unsub?.();
     ctx = { id, R: clone(base), photos: [], tab: tab || "overview", sel: new Set(), filt: new Set(), closed: new Set(), loaded: false, base: opts.base || `#/reports/${id}`, home: opts.home || "#/reports", embedded: !!opts.embedded };
-    ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); syncDisp(ctx.photos); if (ctx.photosOnly) drawPhotoShare(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
+    ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); const first = !ctx.loaded; ctx.loaded = true; syncMeta(); syncDisp(ctx.photos); if (first && ctx.R.shared && ctx.R.lockSig !== lockSig(ctx.R)) publishSoon(); if (ctx.photosOnly) drawPhotoShare(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
     window._openRep = { id }; window._leave = () => { saveRep.flush(); publishSoon.flush(); ctx?.unsub?.(); ctx = null; window._openRep = null; };
   }
 }

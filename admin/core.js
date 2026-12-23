@@ -205,7 +205,9 @@ export function payInfo(rep) {
   const unpaid = live.filter(d => statusOf(d) !== "paid" && calc(d).balance > 0.004);
   return { finals, unpaid, finalPaid: finals.length > 0 && unpaid.length === 0, finalDraft: invs.some(d => d.kind !== "advance" && statusOf(d) === "draft") };
 }
-export const lockSig = rep => { const L = isLocked(rep); return L ? "L:" + payInfo(rep).unpaid.map(d => [d.number, calc(d).balance, SG.payLinkOf(d) || "", d.dueDate || ""].join("|")).join(",") : "open"; };
+const PUBV = "v3"; // bump when the client snapshot format changes, so every shared report is re-published once
+export const lockSig = rep => PUBV + (rep.files || []).filter(f => f.autoPdf || f.report).map(f => f.id + (f.autoPdf ? "m" : "r")).join(".") + ":" + lockSig0(rep);
+const lockSig0 = rep => { const L = isLocked(rep); return L ? "L:" + payInfo(rep).unpaid.map(d => [d.number, calc(d).balance, SG.payLinkOf(d) || "", d.dueDate || ""].join("|")).join(",") : "open"; };
 export const isLocked = rep => !!(lockOn(rep) && !rep.unlocked && !payInfo(rep).finalPaid);
 function lockedSnapshot(rep, photos, pub) {
   const pi = payInfo(rep), vis = photos.filter(p => !p.hidden && p.thumbUrl).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -273,7 +275,7 @@ export function orderSnapshot(job) {
   return { v: 1, kind: "order", number: jobNoLabel(job), title: job.title || "", service: sc?.title || job.service || "", scope: sc ? { title: sc.title, summary: sc.summary, deliverables: sc.deliverables } : null,
     site: job.site || "", client: { name: job.client?.name || "", company: job.client?.company || "" }, date: job.date || "", time: job.time || "", dueDate: job.dueDate || "", cancelled: job.status === "cancelled",
     steps: [!!job.date, flown, invs.some(d => d.kind !== "advance"), paid, delivered], stepOrder: 2, locked,
-    report: rep ? { stage: rs, stageNote: rep.stageNote || "", expectedDate: rep.expectedDate || job.dueDate || "", photoCount: rep.photoCount || 0, published: !!rep.published, photosShared: !!rep.photosShared, shared: !!rep.shared, token: rep.shared ? rep.token : "", pdfUrl: pdf?.url || "", photosOnly: sc ? !sc.report : false } : null,
+    report: rep ? { stage: rs, stageNote: rep.stageNote || "", expectedDate: rep.expectedDate || job.dueDate || "", photoCount: rep.photoCount || 0, reports: rep.shared && (rep.published || rep.photosShared) && !locked ? (rep.files || []).filter(f => f.type === "application/pdf" && (f.autoPdf || f.report) && f.url).map(f => ({ name: f.name, url: f.url, size: f.size || 0, main: f.autoPdf ? 1 : 0 })) : [], published: !!rep.published, photosShared: !!rep.photosShared, shared: !!rep.shared, token: rep.shared ? rep.token : "", pdfUrl: pdf?.url || "", photosOnly: sc ? !sc.report : false } : null,
     docs: docs.map(d => { const c = calc(d); return { token: d.shareToken || "", type: d.type, kind: d.kind || "", number: d.number, issueDate: d.issueDate, dueDate: d.dueDate, total: c.total, balance: c.balance, status: statusOf(d), payLink: d.type === "invoice" ? SG.payLinkOf(d) : "" }; }),
     settings: publicSettings(), updatedAt: Date.now() };
 }
@@ -294,7 +296,7 @@ export const syncOrders = debounce(async () => {
 const lockBusy = new Set();
 export const syncLocks = debounce(async () => {
   for (const r of state.reports.filter(r => r.shared && r.token && (r.published || r.photosShared))) {
-    const want = isLocked(r) ? "locked" : "open", sig = lockSig(r); if ((r.lockSig ? r.lockSig === sig : r.lockState === want) || lockBusy.has(r.id)) continue;
+    const want = isLocked(r) ? "locked" : "open", sig = lockSig(r); if (r.lockSig === sig || lockBusy.has(r.id)) continue;
     if (window._openRep?.id === r.id) continue; // the open report editor republishes on its own
     lockBusy.add(r.id);
     try { const ps = await new Promise((res, rej) => { let un = null, done = false; un = fb.watch(`reports/${r.id}/photos`, (list, cache) => { if (done || (cache && !list.length)) return; done = true; setTimeout(() => un && un()); res(list); }, rej); });
