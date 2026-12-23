@@ -204,6 +204,7 @@ footer b{color:var(--ink)}
 .amt{font-size:34px;font-weight:800;letter-spacing:-.02em}
 .center{min-height:60vh;display:grid;place-items:center;text-align:center;padding:30px}
 @media print{.top,.no-print,footer{display:none!important}body{background:#fff}.card{box-shadow:none}}
+.subchips{margin-top:-4px;padding:8px 10px;border-radius:12px;background:rgba(127,127,127,.08);align-items:center}.subchips b{font-size:13px;margin-right:4px;opacity:.75}
 </style>
 </head>
 <body>
@@ -300,7 +301,7 @@ function drawReport() {
     const b = e.target.closest("[data-ph]"); if (b) { const set = b.dataset.set; const ids = set === "gal" ? galIds : sets[set] || (findings[+set.slice(1)].photoIds || []).filter(id => byId[id]); return lightbox(ids, ids.indexOf(b.dataset.ph)); }
     if (e.target.closest("#mkPdf")) return makePdf();
     if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll();
-    if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => x.category === galCat));
+    if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => inGalCat(x, galCat)));
   };
 }
 
@@ -335,13 +336,20 @@ function drawPhotos() {
      <div class="row" style="margin-top:18px">${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}${p.published ? `<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a>` : ""}</div></div></div>
    <main><div class="wrap">${backToOrder()}<p class="mute" style="margin:0 0 14px;font-size:15px">Tap a photo to see it full screen. Use <b>Original</b> there to save the full-resolution file, or download a whole category below.</p>${G.length ? `<div id="gal"></div>` : `<div class="card pad">Photos will appear here soon.</div>`}</div></main>`;
   if (G.length) drawGallery();
-  app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => x.category === galCat)); };
+  app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => inGalCat(x, galCat))); };
 }
 let galCat = "All", galShow = 60, galIds = [];
+/* "Category / Subcategory" → two levels of chips; "=" prefix means an exact match */
+const CSEP = " / ", cTop = c => String(c || "").split(CSEP)[0], cSub = c => String(c || "").split(CSEP).slice(1).join(CSEP);
+const inGalCat = (p, c) => c === "All" || (c.startsWith("=") ? p.category === c.slice(1) : (p.category === c || String(p.category).startsWith(c + CSEP)));
 function drawGallery() {
-  const G = gal(), cats = []; G.forEach(p => { if (!cats.includes(p.category)) cats.push(p.category); });
-  const list = G.filter(p => galCat === "All" || p.category === galCat); galIds = list.map(p => p.id);
-  $("#gal").innerHTML = `${cats.length > 1 ? `<div class="chips">${["All", ...cats].map(c => `<button class="chip ${c === galCat ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span>${c === "All" ? G.length : G.filter(p => p.category === c).length}</span></button>`).join("")}</div>` : ""}
+  const G = gal(), cats = []; G.forEach(p => { if (!cats.includes(cTop(p.category))) cats.push(cTop(p.category)); });
+  const list = G.filter(p => inGalCat(p, galCat)); galIds = list.map(p => p.id);
+  const top = galCat === "All" ? "" : cTop(galCat.replace(/^=/, "")), subs = []; let direct = 0;
+  if (top) G.forEach(p => { if (cTop(p.category) !== top) return; const s = cSub(p.category); if (!s) direct++; else if (!subs.includes(s)) subs.push(s); });
+  const subN = s => G.filter(p => p.category === top + CSEP + s).length;
+  $("#gal").innerHTML = `${cats.length > 1 ? `<div class="chips">${["All", ...cats].map(c => `<button class="chip ${(c === "All" ? galCat === "All" : c === top) ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span>${c === "All" ? G.length : G.filter(p => cTop(p.category) === c).length}</span></button>`).join("")}</div>` : ""}
+   ${top && subs.length ? `<div class="chips subchips"><b>${esc(top)} ›</b><button class="chip ${!galCat.startsWith("=") ? "on" : ""}" data-cat="${esc(top)}">All<span>${G.filter(p => cTop(p.category) === top).length}</span></button>${subs.map(s => `<button class="chip ${galCat === "=" + top + CSEP + s ? "on" : ""}" data-cat="=${esc(top + CSEP + s)}">${esc(s)}<span>${subN(s)}</span></button>`).join("")}${direct ? `<button class="chip ${galCat === "=" + top ? "on" : ""}" data-cat="=${esc(top)}">Other<span>${direct}</span></button>` : ""}</div>` : ""}
    <div class="gal">${list.slice(0, galShow).map(p => `<button data-ph="${esc(p.id)}" data-set="gal" aria-label="Open photo ${p.n}"><img loading="lazy" src="${esc(safeUrl(p.thumbUrl))}" alt="${esc(p.caption || "Photo " + p.n)}"><span class="n">${p.n}</span>${p.caption ? `<span class="cp">${esc(p.caption)}</span>` : ""}</button>`).join("")}</div>
    <div class="more-btn" style="gap:8px;flex-wrap:wrap">${galCat !== "All" ? `<button class="btn" id="zipCat">${ico("zip")} Download these ${list.length} photos</button>` : ""}<button class="btn" id="zipAll2">${ico("zip")} Download all ${G.length} photos</button></div>
    ${list.length > galShow ? `<div class="more-btn"><button class="btn" id="galMore">Show ${Math.min(60, list.length - galShow)} more of ${list.length - galShow}</button></div>` : ""}`;
@@ -355,7 +363,7 @@ function lightbox(ids, i) {
   const key = e => { if (e.key === "Escape") close(); if (e.key === "ArrowRight") go(1); if (e.key === "ArrowLeft") go(-1); };
   addEventListener("keydown", key);
   const draw = () => { const p = byId[ids[i]];
-    lb.innerHTML = `<div class="bar"><span class="t">${ids.length > 1 ? `${i + 1} of ${ids.length}` : ""}${p.category ? " · " + esc(p.category) : ""}</span><a href="${esc(safeUrl(p.origUrl))}" target="_blank" rel="noopener" download="${esc(p.name || "photo.jpg")}">${ico("zip")} Original</a><button data-x aria-label="Close">✕</button></div>
+    lb.innerHTML = `<div class="bar"><span class="t">${ids.length > 1 ? `${i + 1} of ${ids.length}` : ""}${p.category ? " · " + esc(p.category.split(CSEP).join(" › ")) : ""}</span><a href="${esc(safeUrl(p.origUrl))}" target="_blank" rel="noopener" download="${esc(p.name || "photo.jpg")}">${ico("zip")} Original</a><button data-x aria-label="Close">✕</button></div>
      <div class="stage"><img src="${esc(safeUrl(p.webUrl))}" alt="${esc(p.caption || "")}">${ids.length > 1 ? `<button class="nav prev" data-go="-1" aria-label="Previous">‹</button><button class="nav next" data-go="1" aria-label="Next">›</button>` : ""}</div>
      <div class="cap">${esc(capOf[p.id] || p.caption || "")}<small>${ids.length > 1 ? "Swipe or use the arrow keys" : ""}</small></div>`;
     const nx = byId[ids[(i + 1) % ids.length]]; if (nx) { const im = new Image(); im.src = nx.webUrl; } };
@@ -389,7 +397,7 @@ async function zipAll(only) {
       let idx = 0; const work = async () => { while (idx < parts[k].length) { if (bz.cancelled) return; const p = parts[k][idx++];
         const r = await fetch(p.origUrl, { mode: "cors" }); if (!r.ok) throw new Error("fetch"); const b = await r.blob();
         let nm = `${String(p.n).padStart(3, "0")} ${(p.name || "photo.jpg")}`.replace(/[\\/:*?"<>|]/g, "_"); while (names.has(nm)) nm = "_" + nm; names.add(nm);
-        zip.file((p.category && p.category !== "General" ? p.category.replace(/[\\/:*?"<>|]/g, "_") + "/" : "") + nm, b); doneBytes += p.size || b.size;
+        zip.file((p.category && p.category !== "General" ? p.category.split(CSEP).map(x => x.replace(/[\\/:*?"<>|]/g, "_").trim()).join("/") + "/" : "") + nm, b); doneBytes += p.size || b.size;
         bz.set(doneBytes / total * .9, `Downloaded ${fmtSize(doneBytes)} of ${fmtSize(total)}`); } };
       await Promise.all([work(), work(), work(), work()]); if (bz.cancelled) return;
       bz.set(doneBytes / total * .9, parts.length > 1 ? `Packing part ${k + 1} of ${parts.length}…` : "Packing ZIP…");
