@@ -652,7 +652,8 @@ function tabFiles(box) {
   const R = ctx.R; R.files = R.files || []; R.links = R.links || [];
   box.innerHTML = `<div class="cols"><section class="card"><div class="card-h"><h2>Files</h2><label class="btn sm">${ico("up")} Upload report PDFs<input type="file" id="fMain" accept="application/pdf,.pdf" multiple hidden></label><label class="btn sm pri">${ico("up")} Upload files<input type="file" id="fIn" multiple hidden></label></div><div class="card-b">
     <p class="mini" style="margin:0 0 10px">PDFs, videos, orthomosaics, ZIPs — anything your client should be able to download.</p><div class="queue" id="fq"></div>
-    <div class="linked">${R.files.map((f, i) => `<div class="frow" style="position:relative;display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff"><span style="width:20px;height:20px;flex:none;display:inline-flex;color:var(--accent)">${ico(f.type === "application/pdf" ? "rep" : "dl").replace("<svg ", '<svg width="20" height="20" ')}</span><span class="grow" style="flex:1;min-width:0"><a class="fname" href="${esc(f.url)}" target="_blank" rel="noopener" style="display:inline;padding:0;border:0;background:none;width:auto;font-weight:700;color:var(--ink);word-break:break-word">${esc(f.name)}</a>${f.autoPdf ? ` <span class="pill live">Main report</span>` : f.report ? ` <span class="pill">Report</span>` : ""}<br><small class="sub">${fmtSize(f.size || 0)}${(f.autoPdf || f.report) ? (ctx.R.previews?.[f.id] ? " · blurred preview ready" : "") : ""}</small></span>
+    <div class="linked">${R.files.map((f, i) => `<div class="frow" style="position:relative;display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff"><span style="width:20px;height:20px;flex:none;display:inline-flex;color:var(--accent)">${ico(f.type === "application/pdf" ? "rep" : "dl").replace("<svg ", '<svg width="20" height="20" ')}</span><span class="grow" style="flex:1;min-width:0"><a class="fname" href="${esc(f.url)}" target="_blank" rel="noopener" style="display:inline;padding:0;border:0;background:none;width:auto;font-weight:700;color:var(--ink);word-break:break-word">${esc(f.name)}</a><br><small class="sub">${fmtSize(f.size || 0)}${(f.autoPdf || f.report) ? (ctx.R.previews?.[f.id] ? " · blurred preview ready" : "") : ""}</small></span>
+      ${f.type === "application/pdf" ? `<select class="in fkind ${f.autoPdf ? "is-main" : ""}" data-fkind="${i}" aria-label="What ${esc(f.name)} is"><option value="main" ${f.autoPdf ? "selected" : ""}>Main report</option><option value="report" ${!f.autoPdf && f.report ? "selected" : ""}>Report</option><option value="extra" ${!f.autoPdf && !f.report ? "selected" : ""}>Extra file</option></select>` : ""}
       ${f.type === "application/pdf" ? `<button class="btn sm" data-fmenu="${i}" aria-label="Options for ${esc(f.name)}">⋯</button>` : ""}<button class="icon-btn" data-fdel="${i}" aria-label="Remove file">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No files yet. Tip: use <b>PDF → Attach to client page</b> to put the finished report PDF here.</p>`}</div></div></section>
    <section class="card"><div class="card-h"><h2>Links</h2><button class="btn sm" id="lAdd">${ico("plus")} Add link</button></div><div class="card-b">
     <p class="mini" style="margin:0 0 10px">Video tours, 3D models, a shared folder — shown as buttons on the client page.</p>
@@ -663,28 +664,51 @@ function tabFiles(box) {
     const ld = e.target.closest("[data-ldel]"); if (ld) { R.links.splice(+ld.closest("[data-li]").dataset.li, 1); change(); tabFiles(box); drawHeadBits(); }
     const fm = e.target.closest("[data-fmenu]"); if (fm) { const f = R.files[+fm.dataset.fmenu]; return menu(fm, [
       { label: "Rename", fn: () => { const ext = /\.pdf$/i.test(f.name) ? ".pdf" : "", v = prompt("Name your client sees:", f.name.replace(/\.pdf$/i, ""))?.trim(); if (!v) return; f.name = v.replace(/[\\/:*?"<>|]/g, "") + ext; change(); tabFiles(box); } },
-      ...(!f.autoPdf ? [{ label: "Make it the main report", fn: () => { R.files.forEach(x => { if (x.autoPdf) { x.autoPdf = false; x.report = true; } }); f.autoPdf = true; f.report = false; R.files = [f, ...R.files.filter(x => x !== f)]; change(); tabFiles(box); } }] : []),
-      ...(!f.autoPdf ? [{ label: f.report ? "It’s not a report (extra file)" : "It’s a report", fn: () => { f.report = !f.report; change(); tabFiles(box); } }] : []),
       ...(i => i > 0 ? [{ label: "Move up", fn: () => { R.files.splice(i - 1, 0, R.files.splice(i, 1)[0]); change(); tabFiles(box); } }] : [])(+fm.dataset.fmenu)]); }
     const fd = e.target.closest("[data-fdel]"); if (fd) { const f = R.files[+fd.dataset.fdel]; if (!await confirmBox("Remove this file?", f.name, "Remove", true)) return; R.files.splice(+fd.dataset.fdel, 1); change(); tabFiles(box); drawHeadBits(); fb.removeFile(f.path).catch(() => {}); }
   };
+  box.onchange = e => { const k = e.target.closest("[data-fkind]"); if (!k) return; const f = R.files[+k.dataset.fkind], v = k.value;
+    f.autoPdf = v === "main"; f.report = v === "report";
+    if (!R.files.some(x => x.autoPdf) && v !== "main") { const first = R.files.find(x => x !== f && x.report && x.type === "application/pdf"); if (first) { first.autoPdf = true; first.report = false; toast(`“${first.name}” is the main report now — every job needs one`); } }
+    R.files.sort((a, b) => (b.autoPdf ? 2 : b.report ? 1 : 0) - (a.autoPdf ? 2 : a.report ? 1 : 0));
+    change(); tabFiles(box); toast(v === "main" ? "Set as a main report" : v === "report" ? "Set as a report" : "Set as an extra file"); };
   $("#fMain").onchange = async e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) await uploadReportPdfs(fs); };
   $("#fIn").onchange = async e => { const files = [...e.target.files]; e.target.value = ""; for (const f of files) await addFile(f, f.name); };
+}
+/* finished report PDFs made elsewhere — one job can have several (e.g. one per building). The first becomes the main report. */
+/* a progress panel that stays on screen (any tab) while report PDFs upload */
+function upPanel() {
+  let el = document.getElementById("upPanel");
+  if (!el) { el = document.createElement("div"); el.id = "upPanel"; el.className = "uppanel"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); document.body.appendChild(el); }
+  return el;
+}
+const upRuns = [];
+function drawUp() {
+  const el = upPanel(), live = upRuns.filter(u => !u.gone); if (!live.length) { el.remove(); return; }
+  el.innerHTML = live.map(u => `<div class="uprow ${u.state}"><div class="upt"><b>${esc(u.name)}</b><span>${u.state === "up" ? `${fmtSize(u.p * u.size)} of ${fmtSize(u.size)} · ${Math.floor(u.p * 100)}%${u.speed ? ` · ${u.speed}` : ""}` : u.state === "prev" ? "Uploaded · making the client preview…" : u.state === "done" ? "Done ✓" : u.state === "wait" ? "Waiting…" : u.state === "cancel" ? "Cancelled" : "Failed — check your connection"}</span></div>
+    <div class="upbar"><i style="width:${u.state === "done" || u.state === "prev" ? 100 : Math.round(u.p * 100)}%"></i></div>${["up", "wait"].includes(u.state) ? `<button class="btn sm" data-upx="${u.id}">Cancel</button>` : `<button class="icon-btn" data-upclose="${u.id}" aria-label="Dismiss">${ico("x")}</button>`}</div>`).join("");
+  el.onclick = e => { const x = e.target.closest("[data-upx]"); if (x) { const u = upRuns.find(u => u.id === x.dataset.upx); if (u) { u.cancelled = true; u.ctl?.cancel?.(); u.state = "cancel"; drawUp(); } }
+    const c = e.target.closest("[data-upclose]"); if (c) { const u = upRuns.find(u => u.id === c.dataset.upclose); if (u) u.gone = true; drawUp(); } };
 }
 /* finished report PDFs made elsewhere — one job can have several (e.g. one per building). The first becomes the main report. */
 async function uploadReportPdfs(files) {
   files = files.filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)); if (!files.length) return toast("Choose PDF files");
   const R = ctx.R, rid = R.id; R.files = R.files || []; let n = 0;
-  for (const file of files) {
-    const id = uid(), path = `reports/${rid}/files/${id}-${file.name.replace(/[^\w.\- ]+/g, "_").slice(-80)}`;
-    toast(files.length > 1 ? `Uploading report ${n + 1} of ${files.length}…` : "Uploading report PDF…");
-    try { const url = await fb.upload(path, file, "application/pdf"); if (ctx?.R.id !== rid) return;
-      const main = !R.files.some(f => f.autoPdf), rec = { id, name: file.name, size: file.size, type: "application/pdf", path, url, uploaded: true, ...(main ? { autoPdf: true } : { report: true }) };
-      main ? R.files.unshift(rec) : R.files.splice(R.files.filter(f => f.autoPdf || f.report).length, 0, rec);
-      if (lockOn(R)) await previewFor(rec, file); n++; change(); if (ctx.tab === "files") drawTab(); else drawHeadBits(); }
-    catch (e) { toast(`Upload failed for ${file.name} — check your connection`); }
+  const runs = files.map(file => ({ id: uid(), name: file.name, size: file.size, p: 0, state: "wait", file })); upRuns.push(...runs); drawUp();
+  for (const u of runs) {
+    if (u.cancelled) continue; const file = u.file, id = u.id, path = `reports/${rid}/files/${id}-${file.name.replace(/[^\w.\- ]+/g, "_").slice(-80)}`;
+    u.state = "up"; u.ctl = {}; const t0 = Date.now(); drawUp();
+    try { const url = await fb.upload(path, file, "application/pdf", p => { u.p = p; const secs = (Date.now() - t0) / 1000; if (secs > 1.5 && p > 0) { const bps = p * u.size / secs, left = (1 - p) * u.size / bps; u.speed = `${fmtSize(bps)}/s · ${left > 90 ? Math.ceil(left / 60) + " min" : Math.max(1, Math.round(left)) + " s"} left`; } drawUp(); }, u.ctl, { contentDisposition: fb.attachment(file.name) });
+      if (u.cancelled) { fb.removeFile(path).catch(() => {}); continue; }
+      const live = ctx?.R.id === rid ? ctx.R : null;
+      const target = live || R, main = !target.files.some(f => f.autoPdf), rec = { id, name: file.name, size: file.size, type: "application/pdf", path, url, uploaded: true, ...(main ? { autoPdf: true } : { report: true }) };
+      target.files = target.files || []; main ? target.files.unshift(rec) : target.files.splice(target.files.filter(f => f.autoPdf || f.report).length, 0, rec);
+      if (live) { change(); if (ctx.tab === "files") drawTab(); else drawHeadBits(); } else await fb.merge("reports/" + rid, { files: target.files });
+      if (lockOn(target) && live) { u.state = "prev"; drawUp(); await previewFor(rec, file); change(false); if (ctx?.tab === "files") drawTab(); }
+      u.state = "done"; n++; drawUp(); setTimeout(() => { u.gone = true; drawUp(); }, 4000); }
+    catch (e) { if (u.cancelled || e?.code === "storage/canceled") { u.state = "cancel"; } else { console.warn(e); u.state = "fail"; } drawUp(); }
   }
-  if (n) toast(n > 1 ? `${n} report PDFs added — clients can download each one` : "Report PDF added to the client page");
+  if (n) toast(n > 1 ? `${n} report PDFs added` : "Report PDF added");
 }
 /* keep each original's download name in step with its file name, so a plain link saves it properly (works even without storage CORS) */
 const dispQ = new Map(); let dispT = null, dispRun = false;

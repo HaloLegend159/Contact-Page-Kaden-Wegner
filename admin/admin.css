@@ -429,3 +429,11 @@ a.ev{text-decoration:none;display:block}
 .linked .frow a.fname{display:inline;padding:0;border:0;background:none;width:auto;font-weight:700;color:var(--ink);text-decoration:none;word-break:break-word}
 .linked .frow a.fname:hover{color:var(--accent);text-decoration:underline}
 .linked .frow .btn,.linked .frow .icon-btn{flex:none}
+.uppanel{position:fixed;right:20px;bottom:20px;z-index:95;width:min(420px,calc(100vw - 40px));display:flex;flex-direction:column;gap:8px}
+.uprow{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:0 10px 30px rgba(16,30,46,.18)}
+.uprow .upt{display:flex;flex-direction:column;min-width:0}.uprow .upt b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}.uprow .upt span{font-size:12px;color:var(--mute)}
+.uprow .upbar{grid-column:1/-1;height:6px;border-radius:3px;background:#e7edf3;overflow:hidden;order:3}.uprow .upbar i{display:block;height:100%;background:var(--accent);transition:width .25s}
+.uprow.done .upbar i{background:#12b76a}.uprow.fail .upbar i,.uprow.cancel .upbar i{background:#d92d20}.uprow.prev .upbar i{animation:uppulse 1.2s ease-in-out infinite}
+@keyframes uppulse{50%{opacity:.45}}
+.fkind{width:auto;min-height:34px;padding:0 8px;font-size:13px;flex:none}.fkind.is-main{border-color:#12b76a;color:#05603a;font-weight:700}
+@media (max-width:900px){.uppanel{bottom:84px;right:10px}}
