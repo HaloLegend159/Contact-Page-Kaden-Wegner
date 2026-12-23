@@ -1,8 +1,9 @@
 // SkyGuard admin — boot, sign-in, navigation, overview and settings.
-import { fb, SG, state, S, $, $$, repRoute, docRoute, syncOrders, syncLocks, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex } from "./core.js";
+import { fb, SG, state, S, $, $$, repRoute, docRoute, syncOrders, syncLocks, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex, copy } from "./core.js";
 import { renderJobs, renderJob, newJob, jobState, autoTitle, drawJobHead } from "./jobs.js";
 import { renderReports, renderReport, newReportFor } from "./reports.js";
 import { renderBilling, renderDoc, startDoc, normalizeDoc } from "./billing.js";
+import { firebaseConfig } from "../portal/firebase-config.js";
 
 const app = $("#app");
 const LOGO = "../assets/SkyGUARD2.png";
@@ -122,6 +123,7 @@ function renderOverview(el) {
 }
 
 /* ---------- settings ---------- */
+const CORS_CMD = `echo '[{"origin":["https://skyguard-services.com","https://www.skyguard-services.com","https://halolegend159.github.io"],"method":["GET","HEAD"],"responseHeader":["Content-Type","Content-Length","Content-Disposition"],"maxAgeSeconds":3600}]' > cors.json && gcloud storage buckets update gs://${firebaseConfig.storageBucket} --cors-file=cors.json`;
 function renderSettings(el) {
   const d = clone(S()); let dirty = false;
   const f = (p, label, o = {}) => `<label class="f ${o.full ? "full" : ""}">${label}${o.ta ? `<textarea data-s="${p}" rows="${o.rows || 3}">${esc(getP(d, p) ?? "")}</textarea>` : `<input data-s="${p}" ${o.type ? `type="${o.type}" step="any"` : ""} value="${esc(getP(d, p) ?? "")}" ${o.ph ? `placeholder="${esc(o.ph)}"` : ""}>`}</label>`;
@@ -144,6 +146,14 @@ function renderSettings(el) {
   <section class="card"><div class="card-h"><h2>Services & rates</h2><button class="btn sm" id="svcAdd">${ico("plus")} Add service</button></div><div class="card-b"><p class="mini" style="margin:0 0 10px">Name · detail line (optional) · unit · rate. These appear in the “Add service” list on estimates, invoices and inspections.</p><div id="svcList"></div></div></section>
   <section class="card"><div class="card-h"><h2>Report defaults</h2></div><div class="card-b grid2">
    ${f("pilot", "Remote pilot")}${f("aircraft", "Aircraft", { ph: "e.g. DJI Mavic 3 Enterprise" })}${f("reportDisclaimer", "Scope & limitations text", { ta: 1, rows: 5, full: 1 })}</div></section>
+  <section class="card" id="dlCard"><div class="card-h"><h2>Client photo downloads</h2><button class="btn sm" id="dlTest">Test downloads</button></div><div class="card-b">
+   <p style="margin:0 0 8px">Clients bundle photos into a ZIP right in their browser. For that to work, your photo storage has to allow your website to read the files — a one-time setting called <b>CORS</b>. Click <b>Test downloads</b> to check it.</p>
+   <div id="dlRes"></div>
+   <details class="more" id="dlHow"><summary>How to turn it on (about 2 minutes, one time)</summary><ol class="steps">
+    <li>Open <a href="https://console.cloud.google.com/storage/browser?project=${esc(firebaseConfig.projectId)}&cloudshell=true" target="_blank" rel="noopener">Google Cloud Console</a> and sign in with the same Google account you use for Firebase. A black <b>Cloud Shell</b> panel opens at the bottom (if not, click the <b>&gt;_</b> icon at the top right). Click <b>Authorize</b> if asked.</li>
+    <li>Click <b>Copy command</b> below, paste it into Cloud Shell, and press <b>Enter</b>.<div class="cmd"><code id="corsCmd">${esc(`${CORS_CMD}`)}</code><button class="btn sm" id="corsCopy">Copy command</button></div></li>
+    <li>When it says <b>Updated</b> (or shows no error), come back here and click <b>Test downloads</b>.</li></ol>
+    <p class="mini">Until it’s on, clients can still save photos one at a time — the download buttons fall back to that automatically.</p></details></div></section>
   <section class="card"><div class="card-h"><h2>Data</h2></div><div class="card-b">
    <p style="margin:0 0 12px">Bring in your estimates and invoices from the offline <b>SkyGuard Billing</b> file: open it, choose <b>Documents → Export backup</b>, then import that .json file here.</p>
    <div class="row"><button class="btn pri" id="imp">Import billing backup</button><input type="file" id="impIn" accept=".json,application/json" hidden><button class="btn" id="exp">${ico("dl")} Export everything</button></div>
@@ -172,6 +182,16 @@ function renderSettings(el) {
     catch (e) { $("#setState").textContent = "Couldn’t save — check your connection"; }
   };
   $("#setSave").onclick = save;
+  $("#corsCopy").onclick = () => copy($("#corsCmd").textContent, "Command copied — paste it into Cloud Shell");
+  $("#dlTest").onclick = async () => { const res = $("#dlRes"), b = $("#dlTest"); b.disabled = true; b.textContent = "Testing…"; res.innerHTML = "";
+    try { const r = state.reports.find(r => r.shared) || state.reports[0]; if (!r) { res.innerHTML = `<p class="note">Upload some photos to a report first, then test.</p>`; return; }
+      const ps = await new Promise((ok, no) => { let un = null, d = false; un = fb.watch(`reports/${r.id}/photos`, (l, c) => { if (d || (c && !l.length)) return; d = true; setTimeout(() => un && un()); ok(l); }, no); });
+      const p = ps.find(p => p.origUrl); if (!p) { res.innerHTML = `<p class="note">That report has no photos yet — upload some, then test.</p>`; return; }
+      let good = false; try { const x = await fetch(p.origUrl, { mode: "cors", credentials: "omit" }); good = x.ok; } catch (e) { good = false; }
+      res.innerHTML = good ? `<p class="note ok">✓ Downloads work — clients can bundle photos into ZIP files.</p>` : `<p class="note bad">✗ Your storage isn’t allowing ZIP downloads yet. Follow the steps below — it’s a one-time fix.</p>`;
+      if (!good) $("#dlHow").open = true;
+    } catch (e) { res.innerHTML = `<p class="note bad">Couldn’t run the test — check your connection.</p>`; }
+    finally { b.disabled = false; b.textContent = "Test downloads"; } };
   $("#exp").onclick = () => { const blob = new Blob([JSON.stringify({ app: "skyguard-portal", v: 1, exportedAt: new Date().toISOString(), settings: S(), docs: state.docs, jobs: state.jobs, reports: state.reports }, null, 1)], { type: "application/json" }); SG.saveBlob(`SkyGuard backup ${today()}.json`, blob); };
   $("#imp").onclick = () => $("#impIn").click();
   $("#impIn").onchange = e => { const fl = e.target.files[0]; e.target.value = ""; if (!fl) return; const rd = new FileReader(); rd.onload = () => importBackup(rd.result); rd.readAsText(fl); };

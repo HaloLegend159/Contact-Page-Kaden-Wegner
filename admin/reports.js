@@ -120,9 +120,9 @@ async function uploadOne(rid, it) {
   const pr = i => v => { done[i] = v * sizes[i]; it.p = done.reduce((a, b) => a + b, 0) / tot; drawQueue(rid, true); };
   const base = `reports/${rid}/`, paths = it.paths = [`${base}orig/${pid}.${ext}`, `${base}web/${pid}.jpg`, `${base}thumb/${pid}.jpg`];
   it.ctls = [{}, {}, {}];
-  const [origUrl, webUrl, thumbUrl] = await Promise.all([fb.upload(paths[0], f, f.type || "image/jpeg", pr(0), it.ctls[0]), fb.upload(paths[1], web, "image/jpeg", pr(1), it.ctls[1]), fb.upload(paths[2], th, "image/jpeg", pr(2), it.ctls[2])]);
+  const [origUrl, webUrl, thumbUrl] = await Promise.all([fb.upload(paths[0], f, f.type || "image/jpeg", pr(0), it.ctls[0], { contentDisposition: fb.attachment(f.name) }), fb.upload(paths[1], web, "image/jpeg", pr(1), it.ctls[1]), fb.upload(paths[2], th, "image/jpeg", pr(2), it.ctls[2])]);
   if (it.cancelled) throw new Error("cancelled");
-  await fb.put(`reports/${rid}/photos/${pid}`, { id: pid, name: f.name, size: f.size, type: f.type, w, h, origUrl, webUrl, thumbUrl, paths, caption: "", category: it.category || "", featured: false, hidden: false, order: it.order, takenAt: f.lastModified || 0, createdAt: Date.now() });
+  await fb.put(`reports/${rid}/photos/${pid}`, { id: pid, name: f.name, size: f.size, type: f.type, w, h, origUrl, webUrl, thumbUrl, paths, disp: f.name, caption: "", category: it.category || "", featured: false, hidden: false, order: it.order, takenAt: f.lastModified || 0, createdAt: Date.now() });
 }
 function drawQueue(rid, light) {
   const box = document.getElementById("queue"); if (!box || box.dataset.rid !== rid) return;
@@ -158,7 +158,7 @@ function openCtx(id, base, tab, opts) {
   if (!ctx || ctx.id !== id) {
     ctx?.unsub?.();
     ctx = { id, R: clone(base), photos: [], tab: tab || "overview", sel: new Set(), filt: new Set(), closed: new Set(), loaded: false, base: opts.base || `#/reports/${id}`, home: opts.home || "#/reports", embedded: !!opts.embedded };
-    ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); if (ctx.photosOnly) drawPhotoShare(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
+    ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); syncDisp(ctx.photos); if (ctx.photosOnly) drawPhotoShare(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
     window._openRep = { id }; window._leave = () => { saveRep.flush(); publishSoon.flush(); ctx?.unsub?.(); ctx = null; window._openRep = null; };
   }
 }
@@ -679,6 +679,18 @@ async function uploadReportPdfs(files) {
     catch (e) { toast(`Upload failed for ${file.name} — check your connection`); }
   }
   if (n) toast(n > 1 ? `${n} report PDFs added — clients can download each one` : "Report PDF added to the client page");
+}
+/* keep each original's download name in step with its file name, so a plain link saves it properly (works even without storage CORS) */
+const dispQ = new Map(); let dispT = null, dispRun = false;
+function syncDisp(list) { list.forEach(p => { if (p?.paths?.[0] && p.disp !== p.name) dispQ.set(p.id, p); }); clearTimeout(dispT); dispT = setTimeout(runDisp, 1500); }
+async function runDisp() {
+  if (dispRun || !dispQ.size || !ctx) return; dispRun = true; const rid = ctx.id, total = dispQ.size; let n = 0, fails = 0;
+  const work = async () => { while (dispQ.size && ctx?.id === rid) { const [id, p] = dispQ.entries().next().value; dispQ.delete(id); const name = p.name;
+    try { await fb.setMeta(p.paths[0], { contentDisposition: fb.attachment(name) }); const cur = ctx.photos.find(x => x.id === id); if (cur && cur.name === name) { cur.disp = name; await fb.merge(`reports/${rid}/photos/${id}`, { disp: name }); } } catch (e) { fails++; }
+    n++; if (total > 20 && n % 25 === 0) toast(`Getting photo downloads ready… ${n} of ${total}`); } };
+  try { await Promise.all([work(), work(), work(), work()]); } finally { dispRun = false; }
+  if (total > 20 && ctx?.id === rid) toast(fails ? `Downloads ready for ${n - fails} photos (${fails} failed — reopen to retry)` : `All ${n} photo downloads are ready`);
+  if (ctx?.R.shared) publishSoon(); if (dispQ.size) runDisp();
 }
 async function addFile(blob, name) {
   const R = ctx.R, id = uid(), safe = name.replace(/[^\w.\- ]+/g, "_").slice(-90), path = `reports/${R.id}/files/${id}-${safe}`;

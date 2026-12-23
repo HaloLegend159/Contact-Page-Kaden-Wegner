@@ -417,3 +417,7 @@ a.ev{text-decoration:none;display:block}
 .ph .sel,.ph .tags,.ph .eyeb,.ph .mv{z-index:2}
 .pill.lockpill{background:#fdf0ef;color:#b42318;border-color:#f3c7c2}
 .lockcard{border-left:4px solid var(--accent)}
+.steps{margin:10px 0 6px;padding-left:20px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.5}
+.cmd{display:flex;gap:8px;align-items:flex-start;margin-top:8px;background:#0e2a47;color:#e6eef7;border-radius:10px;padding:10px 12px}
+.cmd code{flex:1;font-size:12px;word-break:break-all;white-space:pre-wrap;color:inherit;background:none}
+.note.ok{background:#ecfdf3;border-color:#abefc6;color:#05603a}.note.bad{background:#fdf0ef;border-color:#f3c7c2;color:#7a1d14}

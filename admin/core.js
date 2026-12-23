@@ -236,7 +236,7 @@ export function buildPublicReport(rep, photos) {
     condition: rep.condition || "", summary: rep.summary || "", recommendations: rep.recommendations || "",
     details: Object.fromEntries((rep.details || []).filter(d => d.k && d.v).map(d => [d.k, d.v])),
     findings: (rep.findings || []).map(f => ({ id: f.id, title: f.title, severity: f.severity, location: f.location, detail: f.detail, recommendation: f.recommendation, photoIds: (f.photoIds || []).filter(id => vset.has(id)) })),
-    ub, photos: vis.map(p => ({ id: p.id, c: p.caption || "", g: p.category || "", w: p.w, h: p.h, n: p.name || "", s: p.size || 0, t: sh(p.thumbUrl), m: sh(p.webUrl), o: sh(p.origUrl), ...(p.hidden ? { x: 1 } : {}) })),
+    ub, photos: vis.map(p => ({ id: p.id, c: p.caption || "", g: p.category || "", w: p.w, h: p.h, n: p.name || "", s: p.size || 0, t: sh(p.thumbUrl), m: sh(p.webUrl), o: sh(p.origUrl), ...(p.hidden ? { x: 1 } : {}), ...(p.disp && p.disp === p.name ? { d: 1 } : {}) })),
     ...(rep.published ? {} : { photosOnly: 1 }),
     sections: rep.published ? clone(rep.sections || []) : [], pilot: (rep.details || []).find(d => /pilot/i.test(d.k))?.v || S().pilot || "",
     files: (rep.files || []).map(f => ({ name: f.name, size: f.size, type: f.type, url: f.url, ...(f.autoPdf ? { main: 1 } : f.report ? { rp: 1 } : {}) })), links: (rep.links || []).filter(l => l.url),
