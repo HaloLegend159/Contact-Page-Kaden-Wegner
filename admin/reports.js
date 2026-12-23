@@ -81,39 +81,66 @@ function toJpeg(bm, max, qual) {
   return new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error("encode")), "image/jpeg", qual));
 }
 function enqueue(rid, files, startOrder, category, onDone) {
-  const qq = queues[rid] = (queues[rid] || []).filter(x => x.state !== "done");
-  const sorted = [...files].filter(f => f.size).sort((a, b) => (folderOf(a) + "/" + a.name).localeCompare(folderOf(b) + "/" + b.name, undefined, { numeric: true }));
-  sorted.forEach((f, i) => qq.push({ id: uid() + i, file: f, name: f.name, size: f.size, p: 0, state: "waiting", order: startOrder + i, category: f._sgCat ?? category }));
+  const qq = queues[rid] = (queues[rid] || []).filter(x => !["done", "cancelled"].includes(x.state));
+  const sorted = [...files].filter(f => f.size).sort((a, b) => ((f => f._sgCat || "")(a) + "/" + a.name).localeCompare((b._sgCat || "") + "/" + b.name, undefined, { numeric: true }));
+  sorted.forEach((f, i) => qq.push({ id: uid() + i, file: f, name: f.name, size: f.size, p: 0, state: "waiting", order: startOrder + i, category: f._sgCat ?? category, ctls: [] }));
+  qq.onDone = onDone || qq.onDone;
+  runQueue(rid);
+}
+function runQueue(rid) {
+  const qq = queues[rid]; if (!qq) return;
   const run = async () => {
-    for (;;) {
-      const it = qq.find(x => x.state === "waiting"); if (!it) return;
-      it.state = "working"; drawQueue(rid);
-      try { await uploadOne(rid, it); it.state = "done"; it.p = 1; it.file = null; }
-      catch (e) { console.error(e); it.state = "error"; it.err = e.message === "read" ? "Can’t open this file type — export it as JPEG or PNG" : "Upload failed — tap Retry"; }
-      drawQueue(rid); if (!qq.some(x => x.state === "waiting" || x.state === "working")) onDone && onDone();
-    }
+    qq.workers = (qq.workers || 0) + 1;
+    try {
+      for (;;) {
+        const it = qq.find(x => x.state === "waiting"); if (!it) break;
+        it.state = "working"; it.p = 0; it.err = ""; drawQueue(rid);
+        try { await uploadOne(rid, it); it.state = "done"; it.p = 1; it.file = null; }
+        catch (e) { if (it.cancelled) { it.state = "cancelled"; cleanupParts(it); } else { console.error(e); it.state = "error"; it.err = e.message === "read" ? "Can’t open this file type — export it as JPEG or PNG" : "Upload failed"; } }
+        drawQueue(rid);
+      }
+    } finally { qq.workers--; }
+    if (!qq.workers && !qq.some(x => x.state === "waiting" || x.state === "working")) { const ok = qq.filter(x => x.state === "done").length; if (ok && qq.onDone) qq.onDone(ok); }
   };
-  const active = qq.filter(x => x.state === "working").length;
-  for (let i = active; i < 3; i++) run();
+  for (let i = qq.workers || 0; i < 3; i++) run();
+  drawQueue(rid);
+}
+function cleanupParts(it) { (it.paths || []).forEach(p => fb.removeFile(p).catch(() => {})); }
+function cancelItems(rid, items) {
+  for (const it of items) { if (!["waiting", "working", "error"].includes(it.state)) continue; it.cancelled = true; if (it.state === "working") it.ctls.forEach(c => c.cancel && c.cancel()); else { it.state = "cancelled"; cleanupParts(it); } }
   drawQueue(rid);
 }
 async function uploadOne(rid, it) {
   const f = it.file, pid = it.id.replace(/[^a-z0-9]/gi, ""), ext = ((f.name.match(/\.([a-z0-9]{2,5})$/i) || [])[1] || "jpg").toLowerCase();
   let bm; try { bm = await createImageBitmap(f); } catch (e) { throw new Error("read"); }
+  if (it.cancelled) throw new Error("cancelled");
   const w = bm.width, h = bm.height; const web = await toJpeg(bm, 2400, .86), th = await toJpeg(bm, 520, .8); bm.close && bm.close();
+  if (it.cancelled) throw new Error("cancelled");
   const sizes = [f.size, web.size, th.size], tot = sizes.reduce((a, b) => a + b, 0), done = [0, 0, 0];
   const pr = i => v => { done[i] = v * sizes[i]; it.p = done.reduce((a, b) => a + b, 0) / tot; drawQueue(rid, true); };
-  const base = `reports/${rid}/`, paths = [`${base}orig/${pid}.${ext}`, `${base}web/${pid}.jpg`, `${base}thumb/${pid}.jpg`];
-  const [origUrl, webUrl, thumbUrl] = await Promise.all([fb.upload(paths[0], f, f.type || "image/jpeg", pr(0)), fb.upload(paths[1], web, "image/jpeg", pr(1)), fb.upload(paths[2], th, "image/jpeg", pr(2))]);
+  const base = `reports/${rid}/`, paths = it.paths = [`${base}orig/${pid}.${ext}`, `${base}web/${pid}.jpg`, `${base}thumb/${pid}.jpg`];
+  it.ctls = [{}, {}, {}];
+  const [origUrl, webUrl, thumbUrl] = await Promise.all([fb.upload(paths[0], f, f.type || "image/jpeg", pr(0), it.ctls[0]), fb.upload(paths[1], web, "image/jpeg", pr(1), it.ctls[1]), fb.upload(paths[2], th, "image/jpeg", pr(2), it.ctls[2])]);
+  if (it.cancelled) throw new Error("cancelled");
   await fb.put(`reports/${rid}/photos/${pid}`, { id: pid, name: f.name, size: f.size, type: f.type, w, h, origUrl, webUrl, thumbUrl, paths, caption: "", category: it.category || "", featured: false, hidden: false, order: it.order, takenAt: f.lastModified || 0, createdAt: Date.now() });
 }
 function drawQueue(rid, light) {
   const box = document.getElementById("queue"); if (!box || box.dataset.rid !== rid) return;
-  const qq = queues[rid] || [], active = qq.filter(x => x.state !== "done");
-  const doneN = qq.filter(x => x.state === "done").length, errN = qq.filter(x => x.state === "error").length;
-  if (light && box.children.length) { qq.forEach(x => { const b = box.querySelector(`[data-q="${x.id}"] i`); if (b) b.style.width = Math.round(x.p * 100) + "%"; }); return; }
-  box.innerHTML = qq.length && (active.length || errN) ? `<div class="row" style="margin-bottom:4px"><b>Uploading ${doneN} of ${qq.length}</b><span class="spacer"></span>${errN ? `<button class="btn sm" id="qRetry">Retry ${errN} failed</button>` : ""}<button class="btn sm ghost" id="qClear">Hide finished</button></div>
-   ${qq.filter(x => x.state !== "done").slice(0, 40).map(x => `<div class="qrow" data-q="${x.id}"><span class="name">${esc(x.name)}${x.err ? ` — <span style="color:var(--bad)">${esc(x.err)}</span>` : ""}</span><div class="bar"><i style="width:${Math.round(x.p * 100)}%"></i></div><small>${x.state === "waiting" ? "waiting" : x.state === "error" ? "failed" : Math.round(x.p * 100) + "%"}</small></div>`).join("")}` : "";
+  const qq = queues[rid] || [], live = qq.filter(x => ["waiting", "working", "error"].includes(x.state));
+  const doneN = qq.filter(x => x.state === "done").length, errN = qq.filter(x => x.state === "error").length, canN = qq.filter(x => x.state === "cancelled").length;
+  const total = qq.length - canN;
+  if (light && box.children.length) { qq.forEach(x => { const b = box.querySelector(`[data-q="${x.id}"] i`); if (b) b.style.width = Math.round(x.p * 100) + "%"; const t = box.querySelector(`[data-q="${x.id}"] small`); if (t && x.state === "working") t.textContent = Math.round(x.p * 100) + "%"; }); return; }
+  const busy = qq.some(x => x.state === "waiting" || x.state === "working");
+  box.innerHTML = live.length ? `<div class="row" style="margin-bottom:6px"><b>${busy ? `Uploading ${doneN} of ${total}` : `${doneN} uploaded`}${canN ? ` · ${canN} cancelled` : ""}</b><span class="spacer"></span>${errN ? `<button class="btn sm" data-qa="retry">Retry ${errN} failed</button>` : ""}${busy ? `<button class="btn sm danger" data-qa="cancelall">Cancel all</button>` : `<button class="btn sm ghost" data-qa="clear">Clear list</button>`}</div>
+   ${live.slice(0, 60).map(x => `<div class="qrow" data-q="${x.id}"><span class="name">${esc(x.category ? x.category + " / " : "")}${esc(x.name)}${x.err ? ` — <span style="color:var(--bad)">${esc(x.err)}</span>` : ""}</span><div class="bar"><i style="width:${Math.round(x.p * 100)}%"></i></div><small>${x.state === "waiting" ? "waiting" : x.state === "error" ? "failed" : Math.round(x.p * 100) + "%"}</small><button class="icon-btn" data-qx="${x.id}" title="Cancel this photo" style="width:26px;height:26px">✕</button></div>`).join("")}${live.length > 60 ? `<p class="mini">…and ${live.length - 60} more</p>` : ""}` : "";
+  box.onclick = e => {
+    e.stopPropagation();
+    const a = e.target.closest("[data-qa]")?.dataset.qa, x = e.target.closest("[data-qx]")?.dataset.qx;
+    if (x) return cancelItems(rid, qq.filter(i => i.id === x));
+    if (a === "cancelall") { cancelItems(rid, qq.slice()); toast("Upload cancelled — photos already finished were kept"); }
+    if (a === "retry") { qq.filter(i => i.state === "error").forEach(i => { i.state = "waiting"; i.err = ""; i.p = 0; }); runQueue(rid); }
+    if (a === "clear") { queues[rid] = qq.filter(i => ["waiting", "working"].includes(i.state)); drawQueue(rid); }
+  };
 }
 
 /* ---------- report editor ---------- */
@@ -276,10 +303,10 @@ function tabPhotos(box) {
     <div class="row" style="justify-content:center;margin-top:10px;font-size:13px"><label class="chk" style="font-size:13px;margin-right:12px"><input type="checkbox" id="byFolder" ${ctx.byFolder !== false ? "checked" : ""}> Sort into categories by folder name</label>Otherwise put them in <select class="in" id="upCat" style="width:auto;min-height:32px;font-size:13px"><option value="">No category</option>${catsInUse().map(c => `<option ${ctx.upCat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
     <p class="mini">Full-resolution originals are kept for download; the report uses a sharp web copy. JPEG, PNG and WebP work best.</p><div class="queue" id="queue" data-rid="${ctx.id}"></div></div>
    ${ps.length ? `<div class="row" style="margin:16px 0 10px"><div class="chips"><button class="chip ${cat === "all" ? "on" : ""}" data-cat="all">All<span class="n">${ps.length}</span></button>${Object.entries(counts).map(([c, n]) => `<button class="chip ${cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${n}</span></button>`).join("")}${unc ? `<button class="chip ${cat === "_none" ? "on" : ""}" data-cat="_none">No category<span class="n">${unc}</span></button>` : ""}${hid ? `<button class="chip ${cat === "_hidden" ? "on" : ""}" data-cat="_hidden">Hidden<span class="n">${hid}</span></button>` : ""}</div>
-    <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button><button class="btn sm" id="sortBtn">Sort…</button></div>
+    <span class="spacer"></span>${!["all", "_none", "_hidden"].includes(cat) ? `<button class="btn sm" id="catRen">Rename “${esc(cat)}”</button>` : ""}<button class="btn sm" id="selAll">${sel.size && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button><button class="btn sm" id="sortBtn">Sort…</button></div>
     ${sel.size ? `<div class="bulk"><b>${sel.size} selected</b><select class="in" id="bCat"><option value="">Set category…</option>${catsInUse().map(c => `<option>${esc(c)}</option>`).join("")}<option value="_new">New category…</option></select>
      <button class="btn sm" id="bHide">Hide from client</button><button class="btn sm" id="bShow">Show to client</button>${(R.findings || []).length ? `<select class="in" id="bFind"><option value="">Add to finding…</option>${R.findings.map((f, i) => `<option value="${esc(f.id)}">${i + 1}. ${esc(f.title || "Finding")}</option>`).join("")}</select>` : ""}
-     <span class="spacer"></span><button class="btn sm danger" id="bDel">Delete</button><button class="btn sm" id="bClr">Done</button></div>` : ""}
+     <button class="btn sm" id="bRen">Rename…</button><span class="spacer"></span><button class="btn sm danger" id="bDel">Delete</button><button class="btn sm" id="bClr">Done</button></div>` : ""}
     <div class="pgrid" id="pgrid">${shown.map(p => `<div class="ph ${sel.has(p.id) ? "picked" : ""}" data-p="${esc(p.id)}" draggable="${cat === "all"}"><input type="checkbox" class="sel" ${sel.has(p.id) ? "checked" : ""} aria-label="Select photo"><img loading="lazy" src="${esc(p.thumbUrl)}" alt="${esc(p.caption || p.name)}">
      <div class="tags">${p.id === R.coverPhotoId ? "<span>Cover</span>" : ""}${p.hidden ? '<span class="hid">Hidden</span>' : ""}${(R.findings || []).some(f => (f.photoIds || []).includes(p.id)) ? "<span>Finding</span>" : ""}</div>
      <div class="cap"><b>${ps.indexOf(p) + 1}</b> ${esc(p.caption || p.category || p.name)}</div></div>`).join("")}</div>` : ctx.loaded ? `<div class="empty"><b>No photos yet</b>Upload the inspection photos to start building the report.</div>` : `<div class="empty">Loading photos…</div>`}`;
@@ -304,9 +331,22 @@ function tabPhotos(box) {
       }
       return lightbox(id, shown.map(p => p.id));
     }
+    if (e.target.closest("#catRen")) {
+      const nn = prompt(`Rename the category “${cat}” to:`, cat)?.trim(); if (!nn || nn === cat) return;
+      const list = ctx.photos.filter(p => p.category === cat);
+      try { await fb.putMany(list.map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: nn } }))); list.forEach(p => p.category = nn); ctx.cat = nn; if (ctx.upCat === cat) ctx.upCat = nn; toast(`Renamed to “${nn}” (${list.length} photo${list.length === 1 ? "" : "s"})`); if (ctx.R.shared) publishSoon(); tabPhotos(box); } catch (er) { toast("Couldn’t rename — check your connection"); }
+      return;
+    }
     if (e.target.closest("#selAll")) { if (shown.every(p => sel.has(p.id)) && sel.size) sel.clear(); else shown.forEach(p => sel.add(p.id)); return tabPhotos(box); }
     if (e.target.closest("#bClr")) { sel.clear(); return tabPhotos(box); }
     if (e.target.closest("#bHide") || e.target.closest("#bShow")) { const h = !!e.target.closest("#bHide"); await fb.putMany([...sel].map(id => ctx.photos.find(p => p.id === id)).filter(Boolean).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, hidden: h } }))); toast(h ? "Hidden from the client page" : "Shown on the client page"); sel.clear(); if (ctx.R.shared) publishSoon(); return; }
+    if (e.target.closest("#bRen")) {
+      const sel2 = ctx.photos.filter(p => sel.has(p.id)); const base = prompt(`Name for these ${sel2.length} photos (they’ll be numbered, e.g. “North slope 01”):`, cat !== "all" && !cat.startsWith("_") ? cat : "")?.trim(); if (!base) return;
+      const pad = String(sel2.length).length < 2 ? 2 : String(sel2.length).length, clean = base.replace(/[\\/:*?"<>|]/g, "");
+      try { await fb.putMany(sel2.map((p, i) => { const ext = ((p.name || "").match(/\.[a-z0-9]{2,5}$/i) || [".jpg"])[0]; return { path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, name: `${clean} ${String(i + 1).padStart(pad, "0")}${ext}` } }; })); toast(`Renamed ${sel2.length} photo${sel2.length > 1 ? "s" : ""}`); sel.clear(); if (ctx.R.shared) publishSoon(); }
+      catch (er) { toast("Couldn’t rename — check your connection"); }
+      return;
+    }
     if (e.target.closest("#bDel")) { const n = sel.size; if (!await confirmBox(`Delete ${n} photo${n > 1 ? "s" : ""}?`, "The photos and their original files are removed permanently.", "Delete", true)) return; await deletePhotos([...sel]); sel.clear(); toast(`Deleted ${n} photo${n > 1 ? "s" : ""}`); return; }
     const sb = e.target.closest("#sortBtn"); if (sb) menu(sb, [{ label: "Sort by file name", fn: () => reorder([...ctx.photos].sort((a, b) => (a.name || "").localeCompare(b.name || "", undefined, { numeric: true }))) }, { label: "Sort by time taken", fn: () => reorder([...ctx.photos].sort((a, b) => (a.takenAt || 0) - (b.takenAt || 0))) }, { label: "Group by category", fn: () => { const cs = catsInUse(); reorder([...ctx.photos].sort((a, b) => (a.category ? cs.indexOf(a.category) : 999) - (b.category ? cs.indexOf(b.category) : 999) || (a.order ?? 0) - (b.order ?? 0))); } }]);
   };
@@ -341,15 +381,24 @@ export function filesFromDrop(dt) {
   return (async () => { for (const en of entries) await walk(en, ""); return out; })();
 }
 const folderOf = f => { const p = (f._sgPath || f.webkitRelativePath || "").split("/"); return p.length > 1 ? p[p.length - 2] : ""; };
+const dirsOf = f => (f._sgPath || f.webkitRelativePath || "").split("/").slice(0, -1);
 const prettyFolder = n => String(n).replace(/[_]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\w/, c => c.toUpperCase());
 function startUpload(files) {
   files = [...files].filter(f => !/^\./.test(f.name) && !/^thumbs\.db$/i.test(f.name));
   const imgs = files.filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|tiff?)$/i.test(f.name)); const other = files.length - imgs.length;
   if (other) toast(`${other} non-photo file${other > 1 ? "s" : ""} skipped — add videos and PDFs on the Files & links tab`);
-  // one folder → use the category picker; several folders → each folder becomes a category
-  const folders = new Set(imgs.map(folderOf).filter(Boolean));
-  if (ctx.byFolder !== false && folders.size > 1) imgs.forEach(f => { const n = folderOf(f); if (n) f._sgCat = prettyFolder(n); });
-  if (folders.size > 1 && ctx.byFolder !== false) toast(`Sorting ${imgs.length} photos into ${folders.size} categories by folder`);
+  // keep photos grouped the way they were on disk: each folder becomes its own category.
+  // When everything sits inside one shared top folder that has subfolders, the top folder is dropped from the name
+  // (Job 501/Building 1/North slope → "Building 1 / North slope").
+  if (ctx.byFolder !== false) {
+    const ds = imgs.map(dirsOf), withDir = ds.filter(d => d.length);
+    if (withDir.length) {
+      const top = withDir[0][0], shared = withDir.length === imgs.length && withDir.every(d => d[0] === top) && withDir.some(d => d.length > 1);
+      imgs.forEach((f, i) => { const d = shared ? ds[i].slice(1) : ds[i]; const name = (d.length ? d : shared ? [top] : []).map(prettyFolder).join(" / "); if (name) f._sgCat = name; });
+      const n = new Set(imgs.map(f => f._sgCat).filter(Boolean)).size;
+      toast(`Keeping your folders: ${imgs.length} photos in ${n} categor${n === 1 ? "y" : "ies"}`);
+    }
+  }
   if (!imgs.length) return;
   const start = ctx.photos.reduce((m, p) => Math.max(m, (p.order ?? 0) + 1), 0) + (queues[ctx.id] || []).filter(x => x.state !== "done").length;
   const rid = ctx.id; enqueue(rid, imgs, start, ctx.upCat || "", () => { if (ctx?.id === rid) { toast("All photos uploaded"); if ((ctx.R.stage || 0) < 2) setStage(2); } });
@@ -374,6 +423,7 @@ function lightbox(id, order) {
     const p = ctx.photos.find(x => x.id === order[i]); if (!p) return close(); const R = ctx.R;
     lb.innerHTML = `<div class="stage"><img src="${esc(p.webUrl)}" alt="${esc(p.caption || p.name)}">${order.length > 1 ? `<button class="nav prev" data-go="-1" aria-label="Previous">‹</button><button class="nav next" data-go="1" aria-label="Next">›</button>` : ""}</div>
      <div class="side-ed"><div class="row"><h2 style="margin-right:auto">Photo ${ctx.photos.indexOf(p) + 1} <small class="sub">of ${ctx.photos.length}</small></h2><button class="icon-btn" data-x aria-label="Close">${ico("x")}</button></div>
+      <label class="f">File name <small>(used when your client downloads it)</small><input id="lbName" value="${esc(p.name || "")}"></label>
       <label class="f">Caption<textarea id="lbCap" rows="3" placeholder="What does this photo show?">${esc(p.caption || "")}</textarea></label>
       <label class="f">Category<input id="lbCat" list="catList" value="${esc(p.category || "")}" placeholder="e.g. Damage close-ups"><datalist id="catList">${catsInUse().map(c => `<option value="${esc(c)}">`).join("")}</datalist></label>
       <label class="chk"><input type="checkbox" id="lbCov" ${p.id === R.coverPhotoId ? "checked" : ""}> Use as the cover photo</label>
@@ -383,6 +433,7 @@ function lightbox(id, order) {
       <div class="row"><a class="btn sm" href="${esc(p.origUrl)}" target="_blank" rel="noopener">${ico("dl")} Original</a><span class="spacer"></span><button class="btn sm danger" id="lbDel">Delete photo</button></div>
       <p class="mini">Tip: ← and → move between photos.</p></div>`;
     $("#lbCap", lb).oninput = e => { p.caption = e.target.value; savePhoto(p); };
+    $("#lbName", lb).oninput = e => { const ext = ((p.name || "").match(/\.[a-z0-9]{2,5}$/i) || [""])[0]; let v = e.target.value.replace(/[\\/:*?"<>|]/g, "").trim(); p.name = v && ext && !/\.[a-z0-9]{2,5}$/i.test(v) ? v + ext : v || p.name; savePhoto(p); };
     $("#lbCat", lb).oninput = e => { p.category = e.target.value.trim(); savePhoto(p); };
     $("#lbHid", lb).onchange = e => { p.hidden = e.target.checked; savePhoto(p, true); };
     $("#lbCov", lb).onchange = e => { R.coverPhotoId = e.target.checked ? p.id : ""; change(); };
