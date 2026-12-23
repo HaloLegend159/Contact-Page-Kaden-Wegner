@@ -1,5 +1,5 @@
 // SkyGuard admin — jobs. Each job is the hub for its schedule, report and billing.
-import { fb, SG, state, S, $, $$, upsert, go, isLocked, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, go, isLocked, lockOn, payInfo, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
 import { startDoc, renderDoc, nextHint } from "./billing.js";
 import { newReportFor, renderReport, renderPhotosOnly, ensureReportFor, queuePhotos, filesFromDrop } from "./reports.js";
 
@@ -158,6 +158,7 @@ function jobHeadClick(e) {
     "hr", { label: "Delete job…", danger: true, fn: deleteJob }]);
 }
 const rerender = () => renderJob($("#view"), J.id, window._jobTab, ...location.hash.split("/").slice(4));
+window._drawJobHead = (...a) => drawJobHead(...a);
 export function drawJobHead() {
   if (!J || !$("#jPipe")) return; const s = jobState(J), id = J.id, tab = window._jobTab;
   $("#jTitle").innerHTML = `${esc(autoTitle(J))} <span class="pill ${s.cls}" style="vertical-align:middle">${esc(s.label)}</span>`;
@@ -171,11 +172,15 @@ export function drawJobHead() {
     .map(([k, t, n]) => `<a href="#/jobs/${id}${k === "overview" ? "" : "/" + k}" class="${tab === k ? "on" : ""}">${t}${n ? `<span class="n">${esc(n)}</span>` : ""}</a>`).join("");
   const c = J.client || {};
   const live = state.jobs.find(x => x.id === J.id) || J;
-  $("#jQuick").innerHTML = `<button class="btn sm ${live.orderToken ? "" : "pri"}" data-jact="order">${ico("link")} ${live.orderToken ? "My Order link" : "Share My Order"}</button>${J.site ? `<a class="btn sm" href="${mapsUrl(J.site)}" target="_blank" rel="noopener">${ico("map")} Directions</a>` : ""}${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone.replace(/[^\d+]/g, ""))}">Call</a><a class="btn sm" href="${smsto(c.phone, "")}">${ico("msg")} Text</a>` : ""}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">${ico("mail")} Email</a>` : ""}`;
+  const lk = rep ? isLocked(rep) : null, paidUp = rep ? payInfo(rep).finalPaid : false;
+  $("#jQuick").innerHTML = `${rep && !paidUp ? `<button class="btn sm lockbtn ${lk ? "is-locked" : "is-open"}" data-jact="lock" title="${lk ? "The client sees only a preview and the pay button. Click to give full access (for testing or a second opinion)." : "Anyone with the link can see and download everything. Click to lock it again until the final invoice is paid."}">${lk ? "Locked until paid" : "Unlocked for testing"} · ${lk ? "Unlock" : "Lock"}</button>` : ""}<button class="btn sm ${live.orderToken ? "" : "pri"}" data-jact="order">${ico("link")} ${live.orderToken ? "My Order link" : "Share My Order"}</button>${J.site ? `<a class="btn sm" href="${mapsUrl(J.site)}" target="_blank" rel="noopener">${ico("map")} Directions</a>` : ""}${c.phone ? `<a class="btn sm" href="tel:${esc(c.phone.replace(/[^\d+]/g, ""))}">Call</a><a class="btn sm" href="${smsto(c.phone, "")}">${ico("msg")} Text</a>` : ""}${c.email ? `<a class="btn sm" href="mailto:${esc(c.email)}">${ico("mail")} Email</a>` : ""}`;
 }
 function confirmText() { const j = J; return `Hi ${firstName(j.client?.name)}, this confirms your SkyGuard drone inspection${j.site ? " at " + j.site.split("\n")[0] : ""}${j.date ? " on " + dayName(j.date) : ""}${j.time ? " at " + fmtTime(j.time) : ""}. Flights depend on the weather — if conditions aren’t safe we’ll reach out to reschedule. Reply here with any questions.\n\n${signature()}`; }
 async function doJobAct(a) {
   const id = J.id;
+  if (a === "lock") { const rep = jobState(J).rep; if (!rep) return; if (window._openRep?.id === rep.id && window._toggleRepLock) { window._toggleRepLock(); return drawJobHead(); } const unlock = isLocked(rep);
+    rep.unlocked = unlock; if (unlock && !lockOn(rep)) rep.payLock = true; await fb.merge("reports/" + rep.id, { unlocked: unlock, ...(lockOn(rep) ? {} : { payLock: true }) }).catch(() => {});
+    toast(unlock ? "Unlocked — anyone with the link sees the full report and photos" : "Locked — the client only sees the pay screen until it’s paid"); drawJobHead(); return; }
   if (a === "date") { if (window._jobTab !== "overview") { location.hash = "#/jobs/" + id; setTimeout(() => $('[data-j="date"]')?.focus(), 80); } else $('[data-j="date"]')?.focus(); return; }
   if (a === "est" || a === "inv") { await saveJob.flush(); return startDoc(a === "est" ? "estimate" : "invoice", { ...J, title: autoTitle(J) }); }
   if (a === "flown") { J.status = "completed"; J.checklist = { ...J.checklist }; await saveJob.flush(); toast("Marked as flown"); const rep = repOf(J); if (!rep) return newReportFor({ ...J, title: autoTitle(J) }); go(repRoute(rep)); return; }

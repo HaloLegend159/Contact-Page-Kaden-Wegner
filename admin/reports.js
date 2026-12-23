@@ -163,7 +163,7 @@ function openCtx(id, base, tab, opts) {
   }
 }
 const REPORT_SHELL = R => `<div class="topline">${ctx.embedded ? "" : `<a class="btn ghost" href="#/reports">${ico("back")} Reports</a>`}<span class="spacer"></span><span class="sub" id="rState">Saved</span>
-    <button class="btn" id="rPdf">${ico("dl")} PDF</button><button class="btn" id="rView" ${R.shared ? "" : "hidden"}>${ico("eye")} Client view</button><button class="btn pri" id="rShare">${ico("link")} Share</button><button class="icon-btn" id="rMore" aria-label="More">${ico("more")}</button></div>
+    <button class="btn" id="rPdf">${ico("dl")} PDF</button><button class="btn" id="rView" ${R.shared ? "" : "hidden"}>${ico("eye")} Client view</button><span id="rLock"></span><button class="btn pri" id="rShare">${ico("link")} Share</button><button class="icon-btn" id="rMore" aria-label="More">${ico("more")}</button></div>
    <div class="card card-b">
     <input class="in" id="rTitle" value="${esc(R.title)}" aria-label="Report title" style="font-size:22px;font-weight:700;border-color:transparent;background:none;padding-left:0">
     <div class="sub" id="rSub"></div>
@@ -178,6 +178,7 @@ function afterShell(el, id) {
   el.onclick = e => {
     const s = e.target.closest("[data-stage]"); if (s) return setStage(+s.dataset.stage);
     const tb = e.target.closest("[data-tab]"); if (tb) { ctx.tab = tb.dataset.tab; history.replaceState(null, "", `${ctx.base}/${ctx.tab}`); drawHeadBits(); drawTab(); return; }
+    if (e.target.closest("#rLockBtn")) { toggleRepLock(); drawJobHeadSafe(); return; }
     if (e.target.closest("#rShare")) { ctx.tab = "share"; history.replaceState(null, "", `${ctx.base}/share`); drawHeadBits(); drawTab(); return; }
     if (e.target.closest("#rView")) return window.open(reportLink(R.token), "_blank", "noopener");
     if (e.target.closest("#rPdf")) return pdfModal();
@@ -209,8 +210,13 @@ function syncMeta() { // keep list-card info current
   const pc = ctx.photos.length, ct = cov?.thumbUrl || "";
   if (R.photoCount !== pc || R.coverThumb !== ct) { R.photoCount = pc; R.coverThumb = ct; change(); }
 }
+function toggleRepLock() { if (!ctx) return; const unlock = isLocked(ctx.R); ctx.R.unlocked = unlock; if (!lockOn(ctx.R)) ctx.R.payLock = true; change(); publishSoon();
+  toast(unlock ? "Unlocked — anyone with the link sees the full report and photos" : "Locked — the client only sees the pay screen until it’s paid"); drawHeadBits(); if (ctx.tab === "share") drawTab(); }
+window._toggleRepLock = toggleRepLock;
+const drawJobHeadSafe = () => { try { window._drawJobHead && window._drawJobHead(); } catch (e) {} };
 function drawHeadBits() {
   if (!ctx) return; const R = ctx.R;
+  const lb = $("#rLock"); if (lb) { const paid = payInfo(R).finalPaid, lk = isLocked(R); lb.innerHTML = paid ? "" : `<button class="btn lockbtn ${lk ? "is-locked" : "is-open"}" id="rLockBtn" title="${lk ? "Client sees only the pay screen. Click to unlock for testing or a second opinion." : "Anyone with the link can see everything. Click to lock until paid."}">${lk ? "Locked until paid · Unlock" : "Unlocked · Lock"}</button>`; }
   const sub = $("#rSub"); if (sub) sub.textContent = [R.number, R.client?.name, (R.site || "").split("\n")[0], R.inspectionDate && "Inspected " + fmtD(R.inspectionDate)].filter(Boolean).join(" · ");
   const st = $("#stepper"); if (st) st.innerHTML = STAGES.map((s, i) => `<button class="step ${i < (R.stage || 0) ? "done" : ""} ${i === (R.stage || 0) ? "cur" : ""}" data-stage="${i}" title="${esc(s.c)}">${esc(s.t)}${R.stageLog?.[i] && i <= R.stage ? `<small style="font-weight:500">${fmtD(R.stageLog[i])}</small>` : ""}</button>`).join("");
   const tabs = $("#rTabs"); const n = ctx.photos.length, hid = ctx.photos.filter(p => p.hidden).length;
@@ -749,14 +755,14 @@ async function preparePreview(quiet) {
 }
 function lockCard() {
   const R = ctx.R, on = lockOn(R), locked = isLocked(R), pi = payInfo(R), owed = pi.unpaid.reduce((s, d) => s + calc(d).balance, 0);
-  const status = !on ? `<span class="pill">Off</span>` : locked ? `<span class="pill lockpill">🔒 Locked</span>` : `<span class="pill live">Unlocked</span>`;
-  const why = !on ? "Your client gets the full report as soon as you share it." : R.unlocked ? "You unlocked it by hand — your client has the full report." : locked
+  const status = !on ? `<span class="pill">Off</span>` : locked ? `<span class="pill lockpill">Locked</span>` : `<span class="pill live">Unlocked</span>`;
+  const why = !on ? "Your client gets the full report as soon as you share it." : R.unlocked ? "Unlocked by you — anyone with the link sees the full report and photos. Lock it again before sending the link to your client if they haven’t paid." : locked
     ? (pi.unpaid.length ? `Your client sees a blurred preview and a button to pay ${pi.unpaid.map(d => d.number).join(", ")} (${money(owed)} owed). It unlocks by itself when you record the payment.` : pi.finalDraft ? "Send the final invoice — your client sees a blurred preview until it’s paid." : "Create and send the final invoice — your client sees a blurred preview until it’s paid.")
     : "The final invoice is paid, so your client has the full report.";
   return `<section class="card card-b lockcard"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Pay to unlock</h2>${status}</div>
     <p class="mini" style="margin:0 0 10px">${why}</p>
     <label class="chk"><input type="checkbox" id="lkOn" ${on ? "checked" : ""}> Keep the report and photos locked until the final invoice is paid</label>
-    ${on ? `<div class="row" style="margin-top:10px">${R.unlocked ? `<button class="btn sm" id="lkRe">Lock it again</button>` : `<button class="btn sm" id="lkNow">Unlock now (paid another way)</button>`}${R.shared && (R.published || R.photosShared) ? `<button class="btn sm" id="lkPrep">Refresh blurred preview</button>` : ""}</div>
+    ${on ? `<div class="row" style="margin-top:10px">${R.unlocked ? `<button class="btn sm" id="lkRe">Lock it again</button>` : `<button class="btn sm" id="lkNow">Unlock (testing, second opinion, or paid another way)</button>`}${R.shared && (R.published || R.photosShared) ? `<button class="btn sm" id="lkPrep">Refresh blurred preview</button>` : ""}</div>
       <p class="mini" style="margin:8px 0 0">While locked, the client page only gets tiny blurred copies of a few photos and your report pages — never the real files, photos or text — so there’s nothing to download or copy until they pay.</p>` : ""}</section>`;
 }
 
@@ -798,8 +804,8 @@ function tabShare(box) {
     const m = e.target.closest("[data-mode]"); if (m) return setShare(m.dataset.mode);
     if (e.target.closest("#cp")) copy(link);
     if (e.target.closest("#cpMsg")) copy(body, "Message copied");
-    if (e.target.closest("#lkNow")) { if (!await confirmBox("Unlock the report now?", "Your client gets the full report, photos and downloads right away, even though the final invoice isn’t marked paid.", "Unlock")) return; R.unlocked = true; change(); toast("Unlocked — the client page now has everything"); return drawTab(); }
-    if (e.target.closest("#lkRe")) { R.unlocked = false; change(); toast("Locked again until the final invoice is paid"); return drawTab(); }
+    if (e.target.closest("#lkNow")) { R.unlocked = true; change(); toast("Unlocked — anyone with the link sees the full report and photos"); drawHeadBits(); return drawTab(); }
+    if (e.target.closest("#lkRe")) { R.unlocked = false; change(); toast("Locked — the client only sees the pay screen until it’s paid"); drawHeadBits(); return drawTab(); }
     if (e.target.closest("#lkPrep")) { const b = e.target.closest("#lkPrep"); b.disabled = true; b.textContent = "Working…"; for (const p of ctx.photos) delete p._x; const r = await preparePreview(); toast(r.fail ? "Some previews couldn’t be made" : "Preview refreshed"); publishSoon(); return drawTab(); }
     if (e.target.closest("#cpPh")) copy(photosLink(R.token), "Photo gallery link copied");
     if (e.target.closest("#repub")) { publishSoon.cancel(); try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); $("#pubState").textContent = "Client page updated just now"; toast("Client page updated"); } catch (err) { toast("Couldn’t update — check your connection"); } }
