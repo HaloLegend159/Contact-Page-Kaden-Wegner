@@ -245,7 +245,7 @@ async function loadReport(t) {
   photos = (pub.photos || []).map((p, i) => ({ id: p.id, x: p.x, n: i + 1, caption: p.c, category: p.g || "General", w: p.w, h: p.h, name: p.n, size: p.s, thumbUrl: full(p.t), webUrl: full(p.m), origUrl: full(p.o) }));
   byId = Object.fromEntries(photos.map(p => [p.id, p]));
   document.title = `${pub.title || "Inspection Report"}${pub.site ? " — " + pub.site.split("\n")[0] : ""} · SkyGUARD`;
-  pub.published ? drawReport() : drawProgress();
+  pub.published ? (qs.get("view") === "photos" ? drawPhotos() : drawReport()) : drawProgress();
 }
 function stepsHTML(stage, log) {
   return `<div class="track">${SG.STAGES.map((s, i) => `<div class="tstep ${i < stage || (i === stage && i === 5) ? "done" : ""} ${i === stage && i < 5 ? "cur" : ""}"><i>${i < stage || (i === 5 && stage === 5) ? "✓" : i + 1}</i><div><b>${esc(s.t)}</b><span>${i === stage && i < 5 ? esc(s.c) : log?.[i] && i <= stage ? "Completed " + fmtD(log[i]) : esc(s.c)}</span></div></div>`).join("")}</div>`;
@@ -262,7 +262,7 @@ function drawProgress() {
 }
 function drawReport() {
   const p = P, cov = byId[p.coverPhotoId] || photos[0], cond = SG.COND[p.condition];
-  const pdfFile = (p.files || []).find(f => f.type === "application/pdf" && /report/i.test(f.name)) || null;
+  const pdfFile = (p.files || []).find(f => f.main) || (p.files || []).find(f => f.type === "application/pdf" && /report/i.test(f.name)) || null;
   const otherFiles = (p.files || []).filter(f => f !== pdfFile);
   const findings = p.findings || [], details = Object.entries(p.details || {});
   const sevCount = findings.reduce((m, f) => (m[f.severity] = (m[f.severity] || 0) + 1, m), {});
@@ -286,7 +286,7 @@ function drawReport() {
     <div class="card pad" style="margin-bottom:14px"><table class="glance">${findings.map((f, i) => { const s = SG.SEV[f.severity] || SG.SEV.info; return `<tr><td style="width:34px;color:var(--mute);font-weight:700">${i + 1}</td><td><a href="#f-${esc(f.id)}">${esc(f.title || "Finding")}</a><div class="mute" style="font-size:13px">${esc(f.location || "")}</div></td><td style="text-align:right;white-space:nowrap"><span class="dot" style="background:${s.c}"></span>${s.t}</td></tr>`; }).join("")}</table></div>
     ${findings.map((f, i) => { const s = SG.SEV[f.severity] || SG.SEV.info, ph = (f.photoIds || []).map(id => byId[id]).filter(Boolean); return `<article class="card finding" id="f-${esc(f.id)}" style="--sev:${s.c}"><div class="fh"><h3>${i + 1}. ${esc(f.title || "Finding")}</h3><span class="sev">${s.t}</span></div>${f.location ? `<div class="loc">📍 ${esc(f.location)}</div>` : ""}${f.detail ? `<p>${esc(f.detail)}</p>` : ""}${f.recommendation ? `<div class="rec"><b>Recommendation:</b> ${esc(f.recommendation)}</div>` : ""}
      ${ph.length ? `<div class="fthumbs">${ph.map(x => `<button data-ph="${esc(x.id)}" data-set="f${i}" aria-label="Open photo ${x.n}"><img loading="lazy" src="${esc(safeUrl(x.thumbUrl))}" alt="${esc(x.caption || "Photo " + x.n)}"><span>${x.n}</span></button>`).join("")}</div>` : ""}</article>`; }).join("")}` : ""}
-   ${gal().length ? `<div class="sec-h"><h2>${(p.sections || []).length ? "All photos" : "Photos"}</h2><small>Tap any photo to view it full screen</small></div><div id="gal"></div>` : ""}
+   ${gal().length ? `<div class="sec-h"><h2>${(p.sections || []).length ? "All photos" : "Photos"}</h2><a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}&view=photos${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}">Open photo gallery</a><small>Tap any photo to view it full screen</small></div><div id="gal"></div>` : ""}
    ${details.length || p.recommendations ? `<div class="sumgrid" style="margin-top:34px">${details.length ? `<section class="card pad"><h2 style="margin-bottom:8px">Inspection details</h2><table class="details">${[["Property", (p.site || "").replace(/\n/g, ", ")], ["Inspection date", fmtLong(p.inspectionDate)], ...details].filter(r => r[1]).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></section>` : ""}
     ${p.recommendations ? `<section class="card pad"><h2 style="margin-bottom:8px">Recommendations</h2><p class="prose">${esc(p.recommendations)}</p></section>` : ""}</div>` : ""}
    ${(p.docs || []).length ? `<div class="sec-h"><h2>Billing</h2></div><div class="docs">${p.docs.map(d => { const lbl = SG.LBL[d.status] || d.status; const owe = d.type === "invoice" && !["paid", "void"].includes(d.status) && d.balance > 0; return `<div class="card docrow"><div class="g"><b>${d.type === "estimate" ? "Estimate" : d.kind === "advance" ? "Advance invoice" : "Invoice"} ${esc(d.number)}</b><div class="mute" style="font-size:14px">${owe ? "Balance due " + money(d.balance) : "Total " + money(d.total)}</div></div><span class="pill ${esc(d.status)}">${esc(lbl)}</span><a class="btn ${owe ? "pri" : ""}" href="?d=${encodeURIComponent(d.token)}">${owe ? "View & pay" : "View"}</a></div>`; }).join("")}</div>` : ""}
@@ -325,6 +325,17 @@ function sectionsHTML() {
     return "";
   }).join("");
 }
+/* photos page: every photo, by category, with downloads — the link the report's "Photo gallery" button opens */
+function drawPhotos() {
+  const p = P, G = gal(), cov = byId[p.coverPhotoId] || G[0], total = G.reduce((s, x) => s + (x.size || 0), 0);
+  document.title = `Photos — ${(p.site || p.title || "").split("\n")[0]} · SkyGUARD`;
+  app.innerHTML = `<div class="plain-hero" ${cov ? `style="background:linear-gradient(180deg,rgba(14,42,71,.72),rgba(8,22,38,.95)),url('${esc(safeUrl(cov.webUrl))}') center/cover"` : ""}><div class="wrap"><div class="eyebrow">Photo gallery</div>
+     <h1 style="font-size:clamp(26px,5vw,40px);margin:8px 0 6px">${esc((p.site || "").split("\n")[0] || p.title || "Inspection photos")}</h1><div style="color:#d6e2ef;font-size:16px">${G.length} photos${p.inspectionDate ? " · captured " + fmtLong(p.inspectionDate) : ""}${p.number ? " · " + esc(p.number) : ""}</div>
+     <div class="row" style="margin-top:18px">${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a></div></div></div>
+   <main><div class="wrap">${backToOrder()}<p class="mute" style="margin:0 0 14px;font-size:15px">Tap a photo to see it full screen. Use <b>Original</b> there to save the full-resolution file, or download a whole category below.</p>${G.length ? `<div id="gal"></div>` : `<div class="card pad">Photos will appear here soon.</div>`}</div></main>`;
+  if (G.length) drawGallery();
+  app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(x => x.category === galCat)); };
+}
 let galCat = "All", galShow = 60, galIds = [];
 function drawGallery() {
   const G = gal(), cats = []; G.forEach(p => { if (!cats.includes(p.category)) cats.push(p.category); });
@@ -360,7 +371,7 @@ function busy(title) {
 async function makePdf() {
   const bz = busy("Building your PDF report");
   try { const shape = { ...P, photos: photos.map(p => ({ ...p })) };
-    const blob = await SG.buildReportPDF(shape, { appendix: !(P.sections || []).length && gal().length <= 300, galleryUrl: location.href.split("#")[0] }, (f, t) => bz.set(f, t)); if (bz.cancelled) return;
+    const blob = await SG.buildReportPDF(shape, { appendix: !(P.sections || []).length && gal().length <= 300, galleryUrl: `${location.origin}${location.pathname}?r=${encodeURIComponent(qs.get("r"))}&view=photos` }, (f, t) => bz.set(f, t)); if (bz.cancelled) return;
     SG.saveBlob(`${(P.title || "Inspection Report")}${P.site ? " - " + P.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf", blob); bz.done(`Done — ${fmtSize(blob.size)}. Check your downloads.`);
   } catch (e) { console.error(e); bz.done("Sorry — the PDF couldn’t be built on this device. Please contact us and we’ll send it."); }
 }
@@ -419,7 +430,7 @@ async function loadOrder(t) {
       ${r?.published && r.token ? `<div class="dl">
         ${!photosOnly ? `<a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>View the report</b><small>Findings, annotated photos and recommendations</small></span></a>` : ""}
         ${r.pdfUrl ? `<a href="${esc(safeUrl(r.pdfUrl))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>Download the PDF report</b><small>Print it or send it to your insurer</small></span></a>` : ""}
-        ${G.length ? `<a class="${photosOnly ? "main-dl" : ""}" href="?r=${encodeURIComponent(r.token)}${from}#photos"><span class="ic">${ico("link")}</span><span><b>See all ${G.length} photos</b><small>Browse full screen, by roof section</small></span></a>
+        ${G.length ? `<a class="${photosOnly ? "main-dl" : ""}" href="?r=${encodeURIComponent(r.token)}&view=photos${from}"><span class="ic">${ico("link")}</span><span><b>See all ${G.length} photos</b><small>Browse full screen, by roof section</small></span></a>
         <button id="oZip"><span class="ic">${ico("zip")}</span><span><b>Download all photos</b><small>${G.length} originals · ${fmtSize(G.reduce((s, x) => s + (x.size || 0), 0))} · ZIP</small></span></button>` : ""}</div>`
       : `<p class="mute" style="margin:0">${o.steps[1] ? `We’re working on it${(r?.expectedDate || o.dueDate) ? ` — due ${fmtLong(r?.expectedDate || o.dueDate)}` : ""}. It will appear right here, along with ${photosOnly ? "every photo to download" : "your photos and the PDF"}.` : `Your ${photosOnly ? "photos" : "report"} will appear here after the flight.`}</p>`}</section></div>
     <section class="card pad" style="margin-top:16px"><div class="row" style="margin-bottom:10px"><h2 style="margin-right:auto">Estimates & invoices</h2>${oweAmt > 0 ? `<b style="color:var(--accent)">${money(oweAmt)} due</b>` : ""}</div>
