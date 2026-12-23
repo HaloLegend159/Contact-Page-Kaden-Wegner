@@ -108,12 +108,15 @@ export const clientDatalist = () => `<datalist id="clientList">${clientIndex().m
 export const findClient = name => clientIndex().find(c => c.name.toLowerCase() === String(name || "").trim().toLowerCase());
 
 /* ---------- routes: anything tied to a job opens inside that job ---------- */
+/* go to a page — and redraw it even when we're already on that address */
+export function go(hash) { if (location.hash === hash) dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = hash; }
 const hasJob = id => id && state.jobs.some(j => j.id === id);
 export const repRoute = (r, tab) => hasJob(r?.jobId) ? `#/jobs/${r.jobId}/report${tab ? "/" + tab : ""}` : `#/reports/${r.id}${tab ? "/" + tab : ""}`;
 export const docRoute = d => hasJob(d?.jobId) ? `#/jobs/${d.jobId}/billing/${d.id}` : `#/billing/${d.id}`;
 
 /* ---------- links / messages ---------- */
 export const reportLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?r=${t}`;
+export const photosLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?r=${t}&view=photos`;
 export const docLink = t => `${fb.SITE_URL.replace(/\/$/, "")}/report/?d=${t}`;
 export const mailto = (to, subject, body) => `mailto:${encodeURIComponent(to || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 export const smsto = (to, body) => `sms:${String(to || "").replace(/[^\d+]/g, "")}${/iPhone|iPad|Mac/.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(body)}`;
@@ -210,7 +213,7 @@ export function buildPublicReport(rep, photos) {
     findings: (rep.findings || []).map(f => ({ id: f.id, title: f.title, severity: f.severity, location: f.location, detail: f.detail, recommendation: f.recommendation, photoIds: (f.photoIds || []).filter(id => vset.has(id)) })),
     ub, photos: vis.map(p => ({ id: p.id, c: p.caption || "", g: p.category || "", w: p.w, h: p.h, n: p.name || "", s: p.size || 0, t: sh(p.thumbUrl), m: sh(p.webUrl), o: sh(p.origUrl), ...(p.hidden ? { x: 1 } : {}) })),
     sections: clone(rep.sections || []), pilot: (rep.details || []).find(d => /pilot/i.test(d.k))?.v || S().pilot || "",
-    files: (rep.files || []).map(f => ({ name: f.name, size: f.size, type: f.type, url: f.url })), links: (rep.links || []).filter(l => l.url),
+    files: (rep.files || []).map(f => ({ name: f.name, size: f.size, type: f.type, url: f.url, ...(f.autoPdf ? { main: 1 } : {}) })), links: (rep.links || []).filter(l => l.url),
     coverPhotoId: vset.has(rep.coverPhotoId) ? rep.coverPhotoId : (vis.find(p => !p.hidden) || vis[0])?.id || "",
     disclaimer: rep.disclaimer ?? S().reportDisclaimer, deliveredDate: rep.deliveredDate || "",
     docs: (rep.docIds || []).map(id => state.docs.find(d => d.id === id)).filter(d => d && d.shareToken).map(d => { const c = calc(d); return { token: d.shareToken, type: d.type, kind: d.kind || "", number: d.number, total: c.total, balance: c.balance, status: statusOf(d) }; }),

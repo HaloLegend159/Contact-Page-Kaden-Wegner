@@ -1,5 +1,5 @@
 // SkyGuard admin — estimates & invoices with a guided flow: draft → send → accept → invoice → paid.
-import { fb, SG, state, S, $, $$, upsert, finalsOf, repRoute, docRoute, numberFor, swapPrefix, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, go, finalsOf, repRoute, docRoute, numberFor, swapPrefix, esc, money, r2, today, addDays, fmtD, mdy, uid, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, docLink, copy, nextNum, publishDoc, unpublishDoc } from "./core.js";
 
 const NUMF = ["discount", "taxRate", "depositPct"];
 const METHODS = ["Check", "Cash", "Card", "Bank transfer / ACH", "Zelle", "Venmo", "Other"];
@@ -32,7 +32,7 @@ function newDoc(type, job) {
   d.number = numberFor(d, Object.values(pending));
   return d;
 }
-export function startDoc(type, job) { const d = newDoc(type, job); pending[d.id] = d; location.hash = docRoute(d); }
+export function startDoc(type, job) { const d = newDoc(type, job); pending[d.id] = d; go(docRoute(d)); }
 export const nextHint = d => nextStep(d).hint || "";
 
 /* what's next for a document — drives the flow bar and the list hint */
@@ -74,7 +74,7 @@ export function renderBilling(el) {
    <div class="card" style="overflow:hidden">${list.length ? `<table class="table"><thead><tr><th>Number</th><th>Client</th><th class="hide-s">Date</th><th class="hide-s">Next</th><th>Status</th><th class="amt">Amount</th></tr></thead><tbody>
     ${list.map(d => { const s = statusOf(d), c = calc(d); return `<tr class="click" data-open="${esc(d.id)}"><td class="num">${esc(d.number)}<small>${esc(SG.docTitle(d))}</small></td><td>${esc(d.client?.name || "No client")}<small>${esc(d.project?.title || d.client?.company || "")}</small></td><td class="hide-s">${fmtD(d.issueDate)}</td><td class="hide-s next">${esc(nextStep(d).hint || "")}</td><td><span class="pill ${s}">${LBL[s] || s}</span></td><td class="amt">${money(d.type === "invoice" && !["paid", "void"].includes(s) ? c.balance : c.total)}${d.type === "invoice" && ["partial"].includes(s) ? `<small>of ${money(c.total)}</small>` : ""}</td></tr>`; }).join("")}
    </tbody></table>` : `<div class="empty"><b>${state.docs.length ? "Nothing matches" : "No estimates or invoices yet"}</b>${state.docs.length ? "Try another filter or search." : "Create your first one, or import your offline SkyGuard Billing backup in Settings."}</div>`}</div>`;
-  el.onclick = e => { const r = e.target.closest("[data-open]"); if (r) location.hash = docRoute(state.docs.find(x => x.id === r.dataset.open) || { id: r.dataset.open }); const f = e.target.closest("[data-f]"); if (f) { flt = f.dataset.f; renderBilling(el); } if (e.target.closest("#nE")) startDoc("estimate"); if (e.target.closest("#nI")) startDoc("invoice"); };
+  el.onclick = e => { const r = e.target.closest("[data-open]"); if (r) go(docRoute(state.docs.find(x => x.id === r.dataset.open)) || { id: r.dataset.open }); const f = e.target.closest("[data-f]"); if (f) { flt = f.dataset.f; renderBilling(el); } if (e.target.closest("#nE")) startDoc("estimate"); if (e.target.closest("#nI")) startDoc("invoice"); };
   $("#bq").oninput = e => { q = e.target.value.toLowerCase(); const p = e.target.selectionStart; renderBilling(el); const i = $("#bq"); i.focus(); i.setSelectionRange(p, p); };
 }
 
@@ -282,14 +282,14 @@ let making = false; // stops a double-click from creating two documents
 async function convert() {
   if (making) return;
   if (!hasContent(cur)) return toast("Add line items first");
-  const already = finalsOf(cur).find(x => x.status === "draft"); if (already) { location.hash = docRoute(already); return toast(`${already.number} is already drafted`); }
+  const already = finalsOf(cur).find(x => x.status === "draft"); if (already) { go(docRoute(already)); return toast(`${already.number} is already drafted`); }
   making = true; setTimeout(() => making = false, 1500);
   const est = cur, t = today(), advs = advancesFor(est.id);
   const inv = { ...clone(est), id: uid(), type: "invoice", status: "draft", issueDate: t, dueDate: addDays(t, S().invDays), paid: 0, payments: [], depositPct: 0, terms: S().invTerms, reqs: "", payTerms: "", notes: "",
     fromEstimate: est.number, estId: est.id, kind: "", advances: advs.map(a => ({ id: a.id, number: a.number, amount: calc(a).total })), createdAt: Date.now(), internal: [est.internal, `From estimate ${est.number}.`].filter(Boolean).join("\n") };
   delete inv._numLocked; delete inv.shareToken; delete inv.sentAt; inv.payLink = ""; inv.number = numberFor(inv, [], est);
   if (est.status === "draft" || est.status === "sent") est.status = "accepted";
-  try { await saveNow(); await fb.put("docs/" + inv.id, inv); upsert("docs", inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); location.hash = docRoute(inv); }
+  try { await saveNow(); await fb.put("docs/" + inv.id, inv); upsert("docs", inv); toast(`Created ${inv.number}` + (advs.length ? ` — credits ${advs.map(a => a.number).join(", ")}` : "")); go(docRoute(inv)); }
   catch (e) { toast("Couldn’t create the invoice — check your connection"); }
 }
 function advanceModal() {
@@ -314,13 +314,13 @@ function advanceModal() {
         making = true; e.currentTarget.disabled = true; setTimeout(() => making = false, 1500);
         inv.number = numberFor(inv, [], est);
         if (est.status === "draft" || est.status === "sent") est.status = "accepted";
-        close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); upsert("docs", inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); location.hash = docRoute(inv); } catch (e) { toast("Couldn’t create it — check your connection"); }
+        close(); try { await saveNow(); await fb.put("docs/" + inv.id, inv); upsert("docs", inv); toast(`Created advance invoice ${inv.number} for ${money(amt)}`); go(docRoute(inv)); } catch (e) { toast("Couldn’t create it — check your connection"); }
       };
     } });
 }
 async function duplicate() {
   await saveNow().catch(() => {}); const t = today(), d = { ...clone(cur), id: uid(), status: "draft", issueDate: t, dueDate: addDays(t, cur.type === "estimate" ? S().estDays : S().invDays), paid: 0, payments: cur.type === "invoice" ? [] : undefined, advances: cur.type === "invoice" ? [] : undefined, createdAt: Date.now() };
-  delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.payLink = ""; d.number = numberFor(d, Object.values(pending)); pending[d.id] = d; cur = null; location.hash = docRoute(d); toast("Duplicated as " + d.number);
+  delete d._numLocked; delete d.fromEstimate; delete d.estId; delete d.shareToken; delete d.sentAt; d.payLink = ""; d.number = numberFor(d, Object.values(pending)); pending[d.id] = d; cur = null; go(docRoute(d)); toast("Duplicated as " + d.number);
 }
 /* advance invoices on the same estimate or job that this invoice doesn't credit yet */
 function advCandidates(d) {

@@ -1,5 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
-import { fb, SG, state, S, $, $$, upsert, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
 
 const STAGES = SG.STAGES;
 export const CATS = ["Overview", "Front elevation", "Rear elevation", "Left elevation", "Right elevation", "Roof slopes", "Ridges & hips", "Valleys", "Flashing & penetrations", "Chimney", "Vents & pipe boots", "Gutters & downspouts", "Skylights", "Damage close-ups", "Siding & exterior", "Other"];
@@ -51,7 +51,7 @@ function pickScope(job) {
 }
 const creating = new Set();
 export async function newReportFor(job) {
-  const existing = job && state.reports.find(r => r.jobId === job.id); if (existing) { location.hash = repRoute(existing); return; }
+  const existing = job && state.reports.find(r => r.jobId === job.id); if (existing) { go(repRoute(existing)); return; }
   const key = job?.id || "_none"; if (creating.has(key)) return; creating.add(key);
   try { await createReport(job); } finally { creating.delete(key); }
 }
@@ -63,7 +63,7 @@ async function createReport(job) {
     stage: job?.status === "completed" ? 1 : 0, stageNote: "", stageLog: { 0: t, ...(job?.status === "completed" ? { 1: t } : {}) }, shared: false, published: false,
     condition: "", summary: "", recommendations: "", details: [{ k: "Roof type", v: "" }, { k: "Approximate roof age", v: "" }, { k: "Stories", v: "" }, { k: "Weather at time of flight", v: "" }, { k: "Remote pilot", v: S().pilot || "" }, { k: "Aircraft", v: S().aircraft || "" }],
     sections: scopeSections(sc.key), disclaimer: SG.scopeDisclaimer(sc), findings: [], files: [], links: [], docIds: job ? state.docs.filter(d => d.jobId === job.id).map(d => d.id) : [], coverPhotoId: "", photoCount: 0, coverThumb: "", createdAt: Date.now(), updatedAt: Date.now() };
-  try { await fb.put("reports/" + r.id, r); upsert("reports", r); location.hash = repRoute(r); } catch (e) { toast("Couldn’t create the report — check your connection"); }
+  try { await fb.put("reports/" + r.id, r); upsert("reports", r); go(repRoute(r)); } catch (e) { toast("Couldn’t create the report — check your connection"); }
 }
 
 /* ---------- upload queue (kept while you move between tabs) ---------- */
@@ -76,8 +76,8 @@ function toJpeg(bm, max, qual) {
 }
 function enqueue(rid, files, startOrder, category, onDone) {
   const qq = queues[rid] = (queues[rid] || []).filter(x => x.state !== "done");
-  const sorted = [...files].filter(f => f.size).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  sorted.forEach((f, i) => qq.push({ id: uid() + i, file: f, name: f.name, size: f.size, p: 0, state: "waiting", order: startOrder + i, category }));
+  const sorted = [...files].filter(f => f.size).sort((a, b) => (folderOf(a) + "/" + a.name).localeCompare(folderOf(b) + "/" + b.name, undefined, { numeric: true }));
+  sorted.forEach((f, i) => qq.push({ id: uid() + i, file: f, name: f.name, size: f.size, p: 0, state: "waiting", order: startOrder + i, category: f._sgCat ?? category }));
   const run = async () => {
     for (;;) {
       const it = qq.find(x => x.state === "waiting"); if (!it) return;
@@ -238,8 +238,8 @@ function tabPhotos(box) {
   const unc = ps.filter(p => !p.category).length, hid = ps.filter(p => p.hidden).length;
   for (const id of [...ctx.sel]) if (!ps.some(p => p.id === id)) ctx.sel.delete(id);
   const sel = ctx.sel;
-  box.innerHTML = `<div class="drop" id="drop"><b>Drop photos here</b>or <label class="btn sm pri" style="margin:6px 4px 0">${ico("up")} Choose photos<input type="file" id="pIn" accept="image/*" multiple hidden></label>
-    <div class="row" style="justify-content:center;margin-top:10px;font-size:13px">Put new uploads in <select class="in" id="upCat" style="width:auto;min-height:32px;font-size:13px"><option value="">No category</option>${catsInUse().map(c => `<option ${ctx.upCat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+  box.innerHTML = `<div class="drop" id="drop"><b>Drop photos here</b>or <label class="btn sm pri" style="margin:6px 4px 0">${ico("up")} Choose photos<input type="file" id="pIn" accept="image/*" multiple hidden></label><label class="btn sm" style="margin:6px 4px 0">${ico("up")} Choose a folder<input type="file" id="pDir" webkitdirectory directory multiple hidden></label>
+    <div class="row" style="justify-content:center;margin-top:10px;font-size:13px"><label class="chk" style="font-size:13px;margin-right:12px"><input type="checkbox" id="byFolder" ${ctx.byFolder !== false ? "checked" : ""}> Sort into categories by folder name</label>Otherwise put them in <select class="in" id="upCat" style="width:auto;min-height:32px;font-size:13px"><option value="">No category</option>${catsInUse().map(c => `<option ${ctx.upCat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
     <p class="mini">Full-resolution originals are kept for download; the report uses a sharp web copy. JPEG, PNG and WebP work best.</p><div class="queue" id="queue" data-rid="${ctx.id}"></div></div>
    ${ps.length ? `<div class="row" style="margin:16px 0 10px"><div class="chips"><button class="chip ${cat === "all" ? "on" : ""}" data-cat="all">All<span class="n">${ps.length}</span></button>${Object.entries(counts).map(([c, n]) => `<button class="chip ${cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${n}</span></button>`).join("")}${unc ? `<button class="chip ${cat === "_none" ? "on" : ""}" data-cat="_none">No category<span class="n">${unc}</span></button>` : ""}${hid ? `<button class="chip ${cat === "_hidden" ? "on" : ""}" data-cat="_hidden">Hidden<span class="n">${hid}</span></button>` : ""}</div>
     <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button><button class="btn sm" id="sortBtn">Sort…</button></div>
@@ -253,8 +253,10 @@ function tabPhotos(box) {
   const drop = $("#drop");
   ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { if ([...e.dataTransfer.types].includes("Files")) { e.preventDefault(); drop.classList.add("over"); } }));
   ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, () => drop.classList.remove("over")));
-  drop.addEventListener("drop", e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); startUpload(e.dataTransfer.files); });
-  $("#pIn").onchange = e => { startUpload(e.target.files); e.target.value = ""; };
+  drop.addEventListener("drop", async e => { if (!e.dataTransfer.files.length && !e.dataTransfer.items?.length) return; e.preventDefault(); startUpload(await filesFromDrop(e.dataTransfer)); });
+  $("#pIn").onchange = e => { startUpload([...e.target.files]); e.target.value = ""; };
+  $("#pDir").onchange = e => { startUpload([...e.target.files]); e.target.value = ""; };
+  $("#byFolder").onchange = e => ctx.byFolder = e.target.checked;
   $("#upCat").onchange = e => ctx.upCat = e.target.value;
   box.onclick = async e => {
     const c = e.target.closest("[data-cat]"); if (c) { ctx.cat = c.dataset.cat; return tabPhotos(box); }
@@ -292,9 +294,28 @@ async function reorder(arr) {
   arr.forEach((p, i) => p.order = i); ctx.photos = arr; drawTab();
   try { await fb.putMany(ch.map(({ p }) => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: p }))); if (ctx.R.shared) publishSoon(); } catch (e) { toast("Couldn’t save the new order"); }
 }
+/* dropped folders: walk every subfolder and remember each file's path */
+function filesFromDrop(dt) {
+  const entries = [...(dt.items || [])].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.some(en => en.isDirectory)) return Promise.resolve([...dt.files]);
+  const out = [];
+  const walk = async (en, path) => {
+    if (en.isFile) { const f = await new Promise((res, rej) => en.file(res, rej)); f._sgPath = path + f.name; out.push(f); return; }
+    const rd = en.createReader(); let batch;
+    do { batch = await new Promise((res, rej) => rd.readEntries(res, rej)); for (const c of batch) await walk(c, path + en.name + "/"); } while (batch.length);
+  };
+  return (async () => { for (const en of entries) await walk(en, ""); return out; })();
+}
+const folderOf = f => { const p = (f._sgPath || f.webkitRelativePath || "").split("/"); return p.length > 1 ? p[p.length - 2] : ""; };
+const prettyFolder = n => String(n).replace(/[_]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\w/, c => c.toUpperCase());
 function startUpload(files) {
-  const imgs = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|tiff?)$/i.test(f.name)); const other = files.length - imgs.length;
-  if (other) toast(`${other} file${other > 1 ? "s" : ""} skipped — add videos and PDFs on the Files & links tab`);
+  files = [...files].filter(f => !/^\./.test(f.name) && !/^thumbs\.db$/i.test(f.name));
+  const imgs = files.filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|tiff?)$/i.test(f.name)); const other = files.length - imgs.length;
+  if (other) toast(`${other} non-photo file${other > 1 ? "s" : ""} skipped — add videos and PDFs on the Files & links tab`);
+  // one folder → use the category picker; several folders → each folder becomes a category
+  const folders = new Set(imgs.map(folderOf).filter(Boolean));
+  if (ctx.byFolder !== false && folders.size > 1) imgs.forEach(f => { const n = folderOf(f); if (n) f._sgCat = prettyFolder(n); });
+  if (folders.size > 1 && ctx.byFolder !== false) toast(`Sorting ${imgs.length} photos into ${folders.size} categories by folder`);
   if (!imgs.length) return;
   const start = ctx.photos.reduce((m, p) => Math.max(m, (p.order ?? 0) + 1), 0) + (queues[ctx.id] || []).filter(x => x.state !== "done").length;
   const rid = ctx.id; enqueue(rid, imgs, start, ctx.upCat || "", () => { if (ctx?.id === rid) { toast("All photos uploaded"); if ((ctx.R.stage || 0) < 2) setStage(2); } });
@@ -379,9 +400,9 @@ function tabFindings(box) {
 /* files & links */
 function tabFiles(box) {
   const R = ctx.R; R.files = R.files || []; R.links = R.links || [];
-  box.innerHTML = `<div class="cols"><section class="card"><div class="card-h"><h2>Files</h2><label class="btn sm pri">${ico("up")} Upload files<input type="file" id="fIn" multiple hidden></label></div><div class="card-b">
+  box.innerHTML = `<div class="cols"><section class="card"><div class="card-h"><h2>Files</h2><label class="btn sm">${ico("up")} Upload finished report PDF<input type="file" id="fMain" accept="application/pdf,.pdf" hidden></label><label class="btn sm pri">${ico("up")} Upload files<input type="file" id="fIn" multiple hidden></label></div><div class="card-b">
     <p class="mini" style="margin:0 0 10px">PDFs, videos, orthomosaics, ZIPs — anything your client should be able to download.</p><div class="queue" id="fq"></div>
-    <div class="linked">${R.files.map((f, i) => `<div class="lk" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff">${ico("dl")}<span class="grow"><a href="${esc(f.url)}" target="_blank" rel="noopener"><b>${esc(f.name)}</b></a><br><small class="sub">${fmtSize(f.size || 0)}</small></span><button class="icon-btn" data-fdel="${i}" aria-label="Remove file">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No files yet. Tip: use <b>PDF → Attach to client page</b> to put the finished report PDF here.</p>`}</div></div></section>
+    <div class="linked">${R.files.map((f, i) => `<div class="lk" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff">${ico("dl")}<span class="grow"><a href="${esc(f.url)}" target="_blank" rel="noopener"><b>${esc(f.name)}</b></a>${f.autoPdf ? ` <span class="pill live">Main report PDF</span>` : ""}<br><small class="sub">${fmtSize(f.size || 0)}</small></span><button class="icon-btn" data-fdel="${i}" aria-label="Remove file">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No files yet. Tip: use <b>PDF → Attach to client page</b> to put the finished report PDF here.</p>`}</div></div></section>
    <section class="card"><div class="card-h"><h2>Links</h2><button class="btn sm" id="lAdd">${ico("plus")} Add link</button></div><div class="card-b">
     <p class="mini" style="margin:0 0 10px">Video tours, 3D models, a shared folder — shown as buttons on the client page.</p>
     <div style="display:flex;flex-direction:column;gap:8px">${R.links.map((l, i) => `<div class="row" data-li="${i}" style="flex-wrap:nowrap"><input class="in" data-lk="label" value="${esc(l.label)}" placeholder="Button text" style="flex:0 0 38%"><input class="in" data-lk="url" value="${esc(l.url)}" placeholder="https://…"><button class="icon-btn" data-ldel aria-label="Remove link">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No links yet.</p>`}</div></div></section></div>`;
@@ -391,7 +412,21 @@ function tabFiles(box) {
     const ld = e.target.closest("[data-ldel]"); if (ld) { R.links.splice(+ld.closest("[data-li]").dataset.li, 1); change(); tabFiles(box); drawHeadBits(); }
     const fd = e.target.closest("[data-fdel]"); if (fd) { const f = R.files[+fd.dataset.fdel]; if (!await confirmBox("Remove this file?", f.name, "Remove", true)) return; R.files.splice(+fd.dataset.fdel, 1); change(); tabFiles(box); drawHeadBits(); fb.removeFile(f.path).catch(() => {}); }
   };
+  $("#fMain").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await uploadMainPdf(f); };
   $("#fIn").onchange = async e => { const files = [...e.target.files]; e.target.value = ""; for (const f of files) await addFile(f, f.name); };
+}
+/* a finished report made elsewhere becomes the report's main PDF (replaces any generated one) */
+async function uploadMainPdf(file) {
+  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) return toast("Choose a PDF file");
+  const R = ctx.R, id = uid(), path = `reports/${R.id}/files/${id}-${file.name.replace(/[^\w.\- ]+/g, "_").slice(-80)}`;
+  toast("Uploading report PDF…");
+  try {
+    const url = await fb.upload(path, file, "application/pdf");
+    const old = (R.files || []).filter(f => f.autoPdf); R.files = (R.files || []).filter(f => !f.autoPdf);
+    R.files.unshift({ id, name: file.name, size: file.size, type: "application/pdf", path, url, autoPdf: true, uploaded: true }); change();
+    old.forEach(f => fb.removeFile(f.path).catch(() => {}));
+    toast("Report PDF added — it’s the main download on the client page"); if (ctx.tab === "files") drawTab(); else drawHeadBits();
+  } catch (e) { toast("Upload failed — check your connection"); }
 }
 async function addFile(blob, name) {
   const R = ctx.R, id = uid(), safe = name.replace(/[^\w.\- ]+/g, "_").slice(-90), path = `reports/${R.id}/files/${id}-${safe}`;
@@ -405,7 +440,7 @@ async function addFile(blob, name) {
 async function setShare(mode) {
   const R = ctx.R, was = R.shared;
   if (mode === "off") { R.shared = false; R.published = false; change(false); await unpublishReport(R).catch(() => {}); toast("Client link turned off"); return drawTab(); }
-  if (mode === "full" && !ctx.photos.some(p => !p.hidden) && !(R.summary || "").trim()) { toast("Add photos or a summary before sharing the full report"); return; }
+  if (mode === "full" && !ctx.photos.some(p => !p.hidden) && !(R.summary || "").trim() && !(R.files || []).some(f => f.autoPdf)) { toast("Add photos, a summary or a report PDF before sharing the full report"); return; }
   if (mode === "full" && R.stage < 5) { R.stage = 5; R.stageLog = { ...R.stageLog, 5: today() }; R.deliveredDate = R.deliveredDate || today(); }
   R.shared = true; R.published = mode === "full";
   try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); toast(was ? "Client page updated" : "Client link is on — copy it below"); }
@@ -427,6 +462,7 @@ function tabShare(box) {
     ${R.shared ? `<div class="sharebox"><input readonly value="${esc(link)}" aria-label="Client link" onclick="this.select()"><button class="btn sm pri" id="cp">Copy link</button><a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open</a></div>
      <div class="row">${R.client?.email ? `<a class="btn" href="${mailto(R.client.email, mode === "full" ? `Your SkyGuard report is ready — ${(R.site || R.title || "").split("\n")[0]}` : `Track your SkyGuard report — ${(R.site || R.title || "").split("\n")[0]}`, body)}">${ico("mail")} Email ${esc(firstName(R.client.name))}</a>` : `<span class="mini">Add the client’s email on the Overview tab to email the link.</span>`}
       ${R.client?.phone ? `<a class="btn" href="${smsto(R.client.phone, body.replace(/\n\n[\s\S]*$/, "") + "\n\n" + link)}">${ico("msg")} Text</a>` : ""}<button class="btn" id="cpMsg">Copy message</button></div>
+     ${R.published ? `<div><div class="sub" style="font-weight:600;margin:4px 0 6px">Photo gallery link <small>— every photo, by category, with download all. Put it in a report you made elsewhere.</small></div><div class="sharebox"><input readonly value="${esc(photosLink(R.token))}" aria-label="Photo gallery link" onclick="this.select()"><button class="btn sm" id="cpPh">Copy</button><a class="btn sm" href="${esc(photosLink(R.token))}" target="_blank" rel="noopener">Open</a></div></div>` : ""}
      <div class="row"><span class="sub" id="pubState">${R.publishedAt ? "Client page updated " + ago(R.publishedAt) : ""}</span><span class="spacer"></span><button class="btn sm" id="repub">Update client page now</button></div>
      <p class="mini" style="margin:0">Changes you make keep the client page up to date automatically. Anyone with the link can view it, so share it only with your client.</p>` : `<p class="mini" style="margin:0">Pick “Progress only” to give your client a link they can watch, or “Full report” when it’s finished.</p>`}
    </section>
@@ -437,6 +473,7 @@ function tabShare(box) {
     const m = e.target.closest("[data-mode]"); if (m) return setShare(m.dataset.mode);
     if (e.target.closest("#cp")) copy(link);
     if (e.target.closest("#cpMsg")) copy(body, "Message copied");
+    if (e.target.closest("#cpPh")) copy(photosLink(R.token), "Photo gallery link copied");
     if (e.target.closest("#repub")) { publishSoon.cancel(); try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); $("#pubState").textContent = "Client page updated just now"; toast("Client page updated"); } catch (err) { toast("Couldn’t update — check your connection"); } }
   };
   box.onchange = e => { const c = e.target.closest("[data-doc]"); if (!c) return; R.docIds = (R.docIds || []).filter(x => x !== c.dataset.doc); if (c.checked) R.docIds.push(c.dataset.doc); change(); };
@@ -455,11 +492,11 @@ function pdfModal() {
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="pApp" ${!hasSec && vis <= 300 ? "checked" : ""}> Add a photo log of every photo (${vis})</label>
     <p class="mini">${R.shared ? "The “Photo gallery” button links to the client page." : "Tip: turn on the client link first so the “Photo gallery” button works."}</p>
     <div id="pProg" hidden style="margin-top:12px"><div class="bar"><i style="width:0"></i></div><p class="mini" id="pTxt">Starting…</p></div>`,
-    foot: `<button class="btn" data-close>Close</button><button class="btn" id="pAttach">Make & attach to client page</button><button class="btn pri" id="pGo">${ico("dl")} Make & download</button>` });
+    foot: `<label class="btn ghost" style="margin-right:auto">${ico("up")} Upload a report I already made<input type="file" id="pOwn" accept="application/pdf,.pdf" hidden></label><button class="btn" data-close>Close</button><button class="btn" id="pAttach">Make & attach to client page</button><button class="btn pri" id="pGo">${ico("dl")} Make & download</button>` });
   const run = async attach => {
     const ov = m.el; $$(".modal-f .btn", ov).forEach(b => b.disabled = true); $("#pProg", ov).hidden = false;
     try {
-      const blob = await SG.buildReportPDF(pdfShape(R, ctx.photos), { appendix: $("#pApp", ov).checked, findings: $("#pFind", ov) ? $("#pFind", ov).checked : true, galleryUrl: R.shared ? reportLink(R.token) : "" }, (f, t) => { $("#pProg i", ov).style.width = Math.round(f * 100) + "%"; $("#pTxt", ov).textContent = t; });
+      const blob = await SG.buildReportPDF(pdfShape(R, ctx.photos), { appendix: $("#pApp", ov).checked, findings: $("#pFind", ov) ? $("#pFind", ov).checked : true, galleryUrl: R.shared ? photosLink(R.token) : "" }, (f, t) => { $("#pProg i", ov).style.width = Math.round(f * 100) + "%"; $("#pTxt", ov).textContent = t; });
       const name = `${(R.title || "Inspection Report")}${R.site ? " - " + R.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf";
       if (attach) { $("#pTxt", ov).textContent = "Uploading to the client page…"; const old = (R.files || []).filter(f => f.autoPdf); R.files = (R.files || []).filter(f => !f.autoPdf);
         const id = uid(), path = `reports/${R.id}/files/${id}-report.pdf`; const url = await fb.upload(path, blob, "application/pdf", p => { $("#pProg i", ov).style.width = Math.round(p * 100) + "%"; });
@@ -471,12 +508,13 @@ function pdfModal() {
     $$(".modal-f .btn", ov).forEach(b => b.disabled = false); drawHeadBits();
   };
   $("#pGo", m.el).onclick = () => run(false); $("#pAttach", m.el).onclick = () => run(true);
+  $("#pOwn", m.el).onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; m.close(); await uploadMainPdf(f); };
 }
 
 /* ---------- more ---------- */
 async function duplicateRep() {
   const R = ctx.R, n = { ...clone(R), id: uid(), jobId: "", token: token(), number: `RPT-${new Date().getFullYear()}-${nextJobNo()}`, title: R.title + " (copy)", stage: 0, stageLog: { 0: today() }, shared: false, published: false, findings: (R.findings || []).map(f => ({ ...f, id: uid(), photoIds: [] })), sections: (R.sections || []).map(x => { const c = clone(x); c.id = uid(); if (c.items) c.items.forEach(i => i.photoId = ""); if (c.markers) c.markers.forEach(m => m.photoId = ""); c.mainId = ""; if (c.pairs) c.pairs.forEach(p => { p.a = ""; p.b = ""; }); return c; }), files: [], coverPhotoId: "", photoCount: 0, coverThumb: "", publishedAt: 0, deliveredDate: "", createdAt: Date.now(), updatedAt: Date.now() };
-  await fb.put("reports/" + n.id, n); upsert("reports", n); location.hash = repRoute(n); toast("Copied — photos aren’t copied");
+  await fb.put("reports/" + n.id, n); upsert("reports", n); go(repRoute(n)); toast("Copied — photos aren’t copied");
 }
 async function deleteRep() {
   const R = ctx.R; if (!await confirmBox("Delete this report?", `Deletes “${R.title}”, its ${ctx.photos.length} photos, files and client link. This can’t be undone.`, "Delete report", true)) return;

@@ -1,5 +1,5 @@
 // SkyGuard admin — jobs. Each job is the hub for its schedule, report and billing.
-import { fb, SG, state, S, $, $$, upsert, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, go, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
 import { startDoc, renderDoc, nextHint } from "./billing.js";
 import { newReportFor, renderReport } from "./reports.js";
 
@@ -159,7 +159,7 @@ async function doJobAct(a) {
   const id = J.id;
   if (a === "date") { if (window._jobTab !== "overview") { location.hash = "#/jobs/" + id; setTimeout(() => $('[data-j="date"]')?.focus(), 80); } else $('[data-j="date"]')?.focus(); return; }
   if (a === "est" || a === "inv") { await saveJob.flush(); return startDoc(a === "est" ? "estimate" : "invoice", { ...J, title: autoTitle(J) }); }
-  if (a === "flown") { J.status = "completed"; J.checklist = { ...J.checklist }; await saveJob.flush(); toast("Marked as flown"); const rep = repOf(J); if (!rep) return newReportFor({ ...J, title: autoTitle(J) }); location.hash = repRoute(rep); return; }
+  if (a === "flown") { J.status = "completed"; J.checklist = { ...J.checklist }; await saveJob.flush(); toast("Marked as flown"); const rep = repOf(J); if (!rep) return newReportFor({ ...J, title: autoTitle(J) }); go(repRoute(rep)); return; }
   if (a === "reopen") { J.status = "scheduled"; await saveJob.flush(); return rerender(); }
   if (a === "report") return location.hash = `#/jobs/${id}/report`;
   if (a === "order") return orderModal();
