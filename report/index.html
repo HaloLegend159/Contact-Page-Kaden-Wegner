@@ -577,7 +577,7 @@ async function loadOrder(t) {
   const docs = o.docs || [];
   const owe = docs.filter(d => d.type === "invoice" && !["paid", "void"].includes(d.status) && d.balance > 0), oweAmt = owe.reduce((s, d) => s + d.balance, 0);
   const cover = G.find(p => p.id === P?.coverPhotoId) || G[0];
-  const pdfs = (P?.files || []).filter(f => (f.main || f.rp) && f.url).sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
+  const pdfs = ((r?.reports || []).length ? r.reports : (P?.files || []).filter(f => (f.main || f.rp) && f.url)).slice().sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
   if (!pdfs.length && r?.pdfUrl) pdfs.push({ name: "Report.pdf", url: r.pdfUrl, size: 0, main: 1 });
   app.innerHTML = `<div class="plain-hero" ${cover ? `style="background:linear-gradient(180deg,rgba(14,42,71,.75),rgba(8,22,38,.95)),url('${esc(safeUrl(cover.webUrl))}') center/cover"` : ""}><div class="wrap"><div class="eyebrow">My order${o.number ? " · #" + esc(o.number) : ""}</div>
      <h1 style="font-size:clamp(26px,5vw,40px);margin:8px 0 6px">${esc(o.service || o.title || "Your SkyGuard order")}</h1><div style="color:#d6e2ef;font-size:17px">${esc((o.site || "").replace(/\n/g, ", "))}</div>
