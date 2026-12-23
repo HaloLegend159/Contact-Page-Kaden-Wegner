@@ -1,7 +1,7 @@
 // SkyGuard admin — jobs. Each job is the hub for its schedule, report and billing.
 import { fb, SG, state, S, $, $$, upsert, go, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
 import { startDoc, renderDoc, nextHint } from "./billing.js";
-import { newReportFor, renderReport } from "./reports.js";
+import { newReportFor, renderReport, renderPhotosOnly, ensureReportFor, queuePhotos, filesFromDrop } from "./reports.js";
 
 const CHECKS = [["airspace", "Airspace checked / LAANC authorization"], ["weather", "Weather and wind checked"], ["confirmed", "Client confirmed date and time"], ["gear", "Batteries charged, cards cleared"], ["hazards", "Site hazards and obstacles reviewed"]];
 const STATUS = [["scheduled", "Scheduled"], ["completed", "Flown"], ["cancelled", "Cancelled"]];
@@ -120,7 +120,20 @@ export function renderJob(el, id, tab = "overview", sub, sub2) {
   window._jobTab = tab;
   drawJobHead();
   const box = $("#jobTab");
-  if (tab === "report") {
+  if (tab === "photos") {
+    const rep = repOf(J);
+    if (rep) renderPhotosOnly(box, rep.id, { embedded: true, base: `#/jobs/${id}/report`, home: `#/jobs/${id}` });
+    else {
+      box.innerHTML = `<div class="drop" id="drop0"><b>Drop photos or folders here</b>or <label class="btn sm pri" style="margin:6px 4px 0">${ico("up")} Choose photos<input type="file" id="p0" accept="image/*" multiple hidden></label><label class="btn sm" style="margin:6px 4px 0">${ico("up")} Choose a folder<input type="file" id="d0" webkitdirectory directory multiple hidden></label>
+        <p class="mini">Upload straight from the drone card. Subfolders become categories. You can share the photos before the report is written.</p></div>`;
+      const go2 = async files => { if (!files.length) return; const r = await ensureReportFor({ ...J, title: autoTitle(J) }); if (!r) return; queuePhotos(files); rerender(); };
+      $("#p0").onchange = e => go2([...e.target.files]); $("#d0").onchange = e => go2([...e.target.files]);
+      const dz = $("#drop0");
+      ["dragenter", "dragover"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("over"); }));
+      dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+      dz.addEventListener("drop", async e => { e.preventDefault(); dz.classList.remove("over"); go2(await filesFromDrop(e.dataTransfer)); });
+    }
+  } else if (tab === "report") {
     const rep = repOf(J);
     if (!rep) { box.innerHTML = `<div class="card"><div class="empty"><b>No report yet</b>Start it once the photos are in — it picks up the client and property from this job.<div style="margin-top:14px"><button class="btn pri lg" id="startRep">${ico("plus")} Start the report</button></div></div></div>`; $("#startRep").onclick = e => { e.currentTarget.disabled = true; newReportFor(J); }; }
     else renderReport(box, rep.id, sub, { embedded: true, base: `#/jobs/${id}/report`, home: `#/jobs/${id}` });
@@ -148,7 +161,7 @@ export function drawJobHead() {
   $("#jPipe").innerHTML = `<div class="pipe">${PIPE.map(p => photosOnly && p === "Report delivered" ? "Photos delivered" : p).map((p, i) => `<div class="ps ${s.done[i] ? "done" : ""} ${i === s.step && J.status !== "cancelled" ? "cur" : ""}"><i>${s.done[i] ? "✓" : i + 1}</i><span>${p}</span></div>`).join("")}</div>
     <div class="nextbar"><div><b>Next</b> ${esc(s.next.msg)}</div><div class="row">${s.next.btns.map(([t, a, pri]) => `<button class="btn ${pri ? "pri" : ""}" data-jact="${a}">${esc(t)}</button>`).join("")}</div></div>`;
   const rep = s.rep, docs = s.docs;
-  $("#jTabs").innerHTML = [["overview", "Overview", ""], ["report", "Report", rep ? SG.STAGES[rep.stage || 0].t : "not started"], ["billing", "Billing", docs.length ? (s.bal ? money(s.bal) + " owed" : docs.length + " doc" + (docs.length > 1 ? "s" : "")) : "none yet"]]
+  $("#jTabs").innerHTML = [["overview", "Overview", ""], ["photos", "Photos", rep?.photoCount ? rep.photoCount + (rep.photosShared || rep.published ? " · shared" : "") : "none yet"], ["report", "Report", rep ? SG.STAGES[rep.stage || 0].t : "not started"], ["billing", "Billing", docs.length ? (s.bal ? money(s.bal) + " owed" : docs.length + " doc" + (docs.length > 1 ? "s" : "")) : "none yet"]]
     .map(([k, t, n]) => `<a href="#/jobs/${id}${k === "overview" ? "" : "/" + k}" class="${tab === k ? "on" : ""}">${t}${n ? `<span class="n">${esc(n)}</span>` : ""}</a>`).join("");
   const c = J.client || {};
   const live = state.jobs.find(x => x.id === J.id) || J;

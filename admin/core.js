@@ -201,7 +201,8 @@ export function buildPublicReport(rep, photos) {
   const pub = { v: 1, kind: "report", title: rep.title, number: rep.number, client: { name: rep.client?.name || "", company: rep.client?.company || "" }, site: rep.site,
     inspectionDate: rep.inspectionDate || "", expectedDate: rep.expectedDate || "", stage: rep.stage || 0, stageNote: rep.stageNote || "", published: !!rep.published,
     stageLog: rep.stageLog || {}, settings: publicSettings(), updatedAt: Date.now() };
-  if (!rep.published) return pub;
+  pub.photosShared = !!rep.photosShared;
+  if (!rep.published && !rep.photosShared) return pub;
   const refs = new Set((rep.sections || []).flatMap(SG.sectionPhotoIds));
   const vis = photos.filter(p => (!p.hidden || refs.has(p.id)) && p.thumbUrl).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const ub = ((vis[0]?.thumbUrl || "").match(/^(https?:\/\/[^?#]*?\/o\/)/) || [])[1] || "";
@@ -212,12 +213,14 @@ export function buildPublicReport(rep, photos) {
     details: Object.fromEntries((rep.details || []).filter(d => d.k && d.v).map(d => [d.k, d.v])),
     findings: (rep.findings || []).map(f => ({ id: f.id, title: f.title, severity: f.severity, location: f.location, detail: f.detail, recommendation: f.recommendation, photoIds: (f.photoIds || []).filter(id => vset.has(id)) })),
     ub, photos: vis.map(p => ({ id: p.id, c: p.caption || "", g: p.category || "", w: p.w, h: p.h, n: p.name || "", s: p.size || 0, t: sh(p.thumbUrl), m: sh(p.webUrl), o: sh(p.origUrl), ...(p.hidden ? { x: 1 } : {}) })),
-    sections: clone(rep.sections || []), pilot: (rep.details || []).find(d => /pilot/i.test(d.k))?.v || S().pilot || "",
+    ...(rep.published ? {} : { photosOnly: 1 }),
+    sections: rep.published ? clone(rep.sections || []) : [], pilot: (rep.details || []).find(d => /pilot/i.test(d.k))?.v || S().pilot || "",
     files: (rep.files || []).map(f => ({ name: f.name, size: f.size, type: f.type, url: f.url, ...(f.autoPdf ? { main: 1 } : {}) })), links: (rep.links || []).filter(l => l.url),
     coverPhotoId: vset.has(rep.coverPhotoId) ? rep.coverPhotoId : (vis.find(p => !p.hidden) || vis[0])?.id || "",
     disclaimer: rep.disclaimer ?? S().reportDisclaimer, deliveredDate: rep.deliveredDate || "",
     docs: (rep.docIds || []).map(id => state.docs.find(d => d.id === id)).filter(d => d && d.shareToken).map(d => { const c = calc(d); return { token: d.shareToken, type: d.type, kind: d.kind || "", number: d.number, total: c.total, balance: c.balance, status: statusOf(d) }; }),
   });
+  if (!rep.published) for (const k of ["condition", "summary", "recommendations", "findings", "files", "links", "docs"]) pub[k] = Array.isArray(pub[k]) ? [] : "";
   return pub;
 }
 export async function publishReport(rep, photos) {
@@ -243,7 +246,7 @@ export function orderSnapshot(job) {
   return { v: 1, kind: "order", number: jobNoLabel(job), title: job.title || "", service: sc?.title || job.service || "", scope: sc ? { title: sc.title, summary: sc.summary, deliverables: sc.deliverables } : null,
     site: job.site || "", client: { name: job.client?.name || "", company: job.client?.company || "" }, date: job.date || "", time: job.time || "", dueDate: job.dueDate || "", cancelled: job.status === "cancelled",
     steps: [!!job.date, flown, delivered, invs.some(d => d.kind !== "advance"), paid],
-    report: rep ? { stage: rs, stageNote: rep.stageNote || "", expectedDate: rep.expectedDate || job.dueDate || "", photoCount: rep.photoCount || 0, published: !!rep.published, shared: !!rep.shared, token: rep.shared ? rep.token : "", pdfUrl: pdf?.url || "", photosOnly: sc ? !sc.report : false } : null,
+    report: rep ? { stage: rs, stageNote: rep.stageNote || "", expectedDate: rep.expectedDate || job.dueDate || "", photoCount: rep.photoCount || 0, published: !!rep.published, photosShared: !!rep.photosShared, shared: !!rep.shared, token: rep.shared ? rep.token : "", pdfUrl: pdf?.url || "", photosOnly: sc ? !sc.report : false } : null,
     docs: docs.map(d => { const c = calc(d); return { token: d.shareToken || "", type: d.type, kind: d.kind || "", number: d.number, issueDate: d.issueDate, dueDate: d.dueDate, total: c.total, balance: c.balance, status: statusOf(d), payLink: d.type === "invoice" ? SG.payLinkOf(d) : "" }; }),
     settings: publicSettings(), updatedAt: Date.now() };
 }

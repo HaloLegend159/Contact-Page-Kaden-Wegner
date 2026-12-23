@@ -50,20 +50,26 @@ function pickScope(job) {
     const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); if (!done) res(null); } }); obs.observe(document.body, { childList: true }); });
 }
 const creating = new Set();
+/* photos can be uploaded before any report work: this makes the report record behind the scenes, no questions asked */
+export async function ensureReportFor(job) {
+  const existing = state.reports.find(r => r.jobId === job.id); if (existing) return existing;
+  const key = job.id; if (creating.has(key)) return null; creating.add(key);
+  try { return await createReport(job, SG.scopeForService(job.service) || null); } finally { creating.delete(key); }
+}
 export async function newReportFor(job) {
   const existing = job && state.reports.find(r => r.jobId === job.id); if (existing) { go(repRoute(existing)); return; }
   const key = job?.id || "_none"; if (creating.has(key)) return; creating.add(key);
-  try { await createReport(job); } finally { creating.delete(key); }
+  try { const r = await createReport(job); if (r) go(repRoute(r)); } finally { creating.delete(key); }
 }
-async function createReport(job) {
-  const sc = SG.scopeForService(job?.service) || await pickScope(job); if (!sc) return;
+async function createReport(job, quietScope) {
+  const sc = quietScope !== undefined ? quietScope : SG.scopeForService(job?.service) || await pickScope(job); if (quietScope === undefined && !sc) return null;
   const t = today(), y = new Date().getFullYear(), no = job ? jobNo(job) : { year: y, n: nextJobNo(y) };
-  const r = { id: uid(), token: token(), jobId: job?.id || "", scope: sc.key, number: `RPT-${no.year}-${no.n}`, title: sc.title,
+  const r = { id: uid(), token: token(), jobId: job?.id || "", scope: sc?.key || "", number: `RPT-${no.year}-${no.n}`, title: sc?.title || "Roof Inspection Report",
     client: job ? clone(job.client) : blankClient(), site: job?.site || "", inspectionDate: job?.date || t, expectedDate: job?.dueDate || SG.addDays(job?.date || t, 2),
     stage: job?.status === "completed" ? 1 : 0, stageNote: "", stageLog: { 0: t, ...(job?.status === "completed" ? { 1: t } : {}) }, shared: false, published: false,
     condition: "", summary: "", recommendations: "", details: [{ k: "Roof type", v: "" }, { k: "Approximate roof age", v: "" }, { k: "Stories", v: "" }, { k: "Weather at time of flight", v: "" }, { k: "Remote pilot", v: S().pilot || "" }, { k: "Aircraft", v: S().aircraft || "" }],
-    sections: scopeSections(sc.key), disclaimer: SG.scopeDisclaimer(sc), findings: [], files: [], links: [], docIds: job ? state.docs.filter(d => d.jobId === job.id).map(d => d.id) : [], coverPhotoId: "", photoCount: 0, coverThumb: "", createdAt: Date.now(), updatedAt: Date.now() };
-  try { await fb.put("reports/" + r.id, r); upsert("reports", r); go(repRoute(r)); } catch (e) { toast("Couldn’t create the report — check your connection"); }
+    sections: sc ? scopeSections(sc.key) : undefined, disclaimer: SG.scopeDisclaimer(sc), findings: [], files: [], links: [], docIds: job ? state.docs.filter(d => d.jobId === job.id).map(d => d.id) : [], coverPhotoId: "", photoCount: 0, coverThumb: "", createdAt: Date.now(), updatedAt: Date.now() };
+  try { await fb.put("reports/" + r.id, r); upsert("reports", r); return r; } catch (e) { toast("Couldn’t create the report — check your connection"); return null; }
 }
 
 /* ---------- upload queue (kept while you move between tabs) ---------- */
@@ -115,15 +121,21 @@ let ctx = null; // {id, R, photos, unsub, tab, sel:Set, cat}
 export function renderReport(el, id, tab, opts = {}) {
   const base = state.reports.find(r => r.id === id);
   if (!base) { el.innerHTML = state.ready.reports ? `<div class="card"><div class="empty"><b>Report not found</b><a href="#/reports">Back to reports</a></div></div>` : `<div class="empty">Loading…</div>`; return; }
+  openCtx(id, base, tab, opts);
+  if (tab) ctx.tab = tab;
+  const R = ctx.R;
+  el.innerHTML = REPORT_SHELL(R);
+  afterShell(el, id);
+}
+function openCtx(id, base, tab, opts) {
   if (!ctx || ctx.id !== id) {
     ctx?.unsub?.();
     ctx = { id, R: clone(base), photos: [], tab: tab || "overview", sel: new Set(), cat: "all", loaded: false, base: opts.base || `#/reports/${id}`, home: opts.home || "#/reports", embedded: !!opts.embedded };
-    ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
+    ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); if (ctx.photosOnly) drawPhotoShare(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
     window._leave = () => { saveRep.flush(); publishSoon.flush(); ctx?.unsub?.(); ctx = null; };
   }
-  if (tab) ctx.tab = tab;
-  const R = ctx.R;
-  el.innerHTML = `<div class="topline">${ctx.embedded ? "" : `<a class="btn ghost" href="#/reports">${ico("back")} Reports</a>`}<span class="spacer"></span><span class="sub" id="rState">Saved</span>
+}
+const REPORT_SHELL = R => `<div class="topline">${ctx.embedded ? "" : `<a class="btn ghost" href="#/reports">${ico("back")} Reports</a>`}<span class="spacer"></span><span class="sub" id="rState">Saved</span>
     <button class="btn" id="rPdf">${ico("dl")} PDF</button><button class="btn" id="rView" ${R.shared ? "" : "hidden"}>${ico("eye")} Client view</button><button class="btn pri" id="rShare">${ico("link")} Share</button><button class="icon-btn" id="rMore" aria-label="More">${ico("more")}</button></div>
    <div class="card card-b">
     <input class="in" id="rTitle" value="${esc(R.title)}" aria-label="Report title" style="font-size:22px;font-weight:700;border-color:transparent;background:none;padding-left:0">
@@ -132,6 +144,8 @@ export function renderReport(el, id, tab, opts = {}) {
     <div class="grid3" style="margin-top:14px"><label class="f">Due date <small>(shown to the client)</small><input type="date" data-r="expectedDate" value="${esc(R.expectedDate || "")}"></label><label class="f" style="grid-column:span 2">Message to client on the progress page <small>(optional)</small><input data-r="stageNote" value="${esc(R.stageNote || "")}" placeholder="e.g. Flight went great — expect your report by Friday."></label></div>
    </div>
    <div class="tabs" id="rTabs"></div><div id="tab"></div>`;
+function afterShell(el, id) {
+  const R = ctx.R;
   drawHeadBits(); drawTab();
   el.oninput = e => { const t = e.target; if (t.id === "rTitle") { R.title = t.value; change(); } if (t.dataset.r && t.closest("#tab") === null) { R[t.dataset.r] = t.value; change(); if (t.dataset.r === "expectedDate" && R.jobId) { const j = state.jobs.find(x => x.id === R.jobId); if (j) { j.dueDate = t.value; fb.merge("jobs/" + j.id, { dueDate: t.value }).catch(() => {}); } } } };
   el.onclick = e => {
@@ -141,6 +155,26 @@ export function renderReport(el, id, tab, opts = {}) {
     if (e.target.closest("#rView")) return window.open(reportLink(R.token), "_blank", "noopener");
     if (e.target.closest("#rPdf")) return pdfModal();
     const mb = e.target.closest("#rMore"); if (mb) menu(mb, [{ label: "Duplicate details into a new report", fn: duplicateRep }, R.jobId && !ctx.embedded && state.jobs.some(j => j.id === R.jobId) ? { label: "Open the job", fn: () => { location.hash = "#/jobs/" + R.jobId; } } : null, "hr", { label: "Delete report…", danger: true, fn: deleteRep }].filter(Boolean));
+  };
+}
+/* ---------- photos on their own (job → Photos tab): upload, sort and share without the report builder ---------- */
+let queuedFiles = null;
+export function queuePhotos(files) { queuedFiles = files; }
+export function renderPhotosOnly(el, id, opts = {}) {
+  const base = state.reports.find(r => r.id === id); if (!base) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+  openCtx(id, base, "photos", opts); ctx.tab = "photos"; ctx.photosOnly = true;
+  el.innerHTML = `<div class="card card-b" id="phShare" style="margin-bottom:14px"></div><div id="tab"></div>`;
+  drawPhotoShare(); drawTab();
+  if (queuedFiles) { const f = queuedFiles; queuedFiles = null; setTimeout(() => startUpload(f), 50); }
+}
+function drawPhotoShare() {
+  const box = $("#phShare"); if (!box || !ctx) return; const R = ctx.R, n = ctx.photos.filter(p => !p.hidden).length, on = R.published || R.photosShared;
+  box.innerHTML = `<div class="row"><div style="margin-right:auto"><h3>Client photo access</h3><div class="sub">${on ? `Your client can see and download all ${n} photo${n === 1 ? "" : "s"}${R.published ? " (the full report is shared too)" : ""}.` : "Share the photos now. You can finish the report later."}</div></div>
+    ${on ? `<button class="btn sm" id="phCopy">${ico("link")} Copy photo link</button><a class="btn sm" href="${esc(photosLink(R.token))}" target="_blank" rel="noopener">${ico("eye")} Open</a>${!R.published ? `<button class="btn sm danger" id="phOff">Stop sharing</button>` : ""}` : `<button class="btn pri" id="phOn" ${n ? "" : "disabled"}>${ico("link")} Share photos with client</button>`}</div>`;
+  box.onclick = async e => {
+    if (e.target.closest("#phCopy")) return copy(photosLink(R.token), "Photo link copied");
+    if (e.target.closest("#phOn")) { R.photosShared = true; R.shared = true; try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); drawPhotoShare(); toast("Photos shared — copy the link to send it"); } catch (er) { R.photosShared = false; toast("Couldn’t share — check your connection"); } }
+    if (e.target.closest("#phOff")) { R.photosShared = false; try { await publishReport(R, ctx.photos); change(false); drawPhotoShare(); toast("Photo link turned off"); } catch (er) { toast("Couldn’t update — check your connection"); } }
   };
 }
 function syncMeta() { // keep list-card info current
@@ -295,7 +329,7 @@ async function reorder(arr) {
   try { await fb.putMany(ch.map(({ p }) => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: p }))); if (ctx.R.shared) publishSoon(); } catch (e) { toast("Couldn’t save the new order"); }
 }
 /* dropped folders: walk every subfolder and remember each file's path */
-function filesFromDrop(dt) {
+export function filesFromDrop(dt) {
   const entries = [...(dt.items || [])].filter(i => i.kind === "file").map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   if (!entries.some(en => en.isDirectory)) return Promise.resolve([...dt.files]);
   const out = [];
