@@ -1,11 +1,11 @@
 // SkyGuard admin — jobs. Each job is the hub for its schedule, report and billing.
-import { fb, SG, state, S, $, $$, upsert, go, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, go, isLocked, renumberJob, jobNoLabel, orderLink, publishOrder, markOrderSynced, copy, token, esc, today, fmtD, fmtLong, clone, uid, calc, statusOf, LBL, money, r2, ico, toast, modal, confirmBox, menu, fmtTime, dayName, mapsUrl, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, icsFor, repRoute, docRoute } from "./core.js";
 import { startDoc, renderDoc, nextHint } from "./billing.js";
 import { newReportFor, renderReport, renderPhotosOnly, ensureReportFor, queuePhotos, filesFromDrop } from "./reports.js";
 
 const CHECKS = [["airspace", "Airspace checked / LAANC authorization"], ["weather", "Weather and wind checked"], ["confirmed", "Client confirmed date and time"], ["gear", "Batteries charged, cards cleared"], ["hazards", "Site hazards and obstacles reviewed"]];
 const STATUS = [["scheduled", "Scheduled"], ["completed", "Flown"], ["cancelled", "Cancelled"]];
-const PIPE = ["Scheduled", "Flown", "Report delivered", "Final invoiced", "Paid"];
+const PIPE = ["Scheduled", "Flown", "Final invoiced", "Paid", "Report delivered"];
 let mode = localStorage.getItem("sg_jobs") || "upcoming", monthOff = 0, q = "";
 
 export const autoTitle = j => j.title?.trim() || `${j.service || "Inspection"}${(j.site || j.client?.name) ? " — " + ((j.site || "").split("\n")[0] || j.client.name) : ""}`;
@@ -18,23 +18,29 @@ const docsOf = j => state.docs.filter(d => d.jobId === j.id).sort((a, b) => (a.i
 export function jobState(j) {
   const rep = repOf(j), docs = docsOf(j), invs = docs.filter(d => d.type === "invoice" && d.status !== "void"), ests = docs.filter(d => d.type === "estimate");
   const sent = invs.filter(d => d.kind !== "advance" && statusOf(d) !== "draft"), unpaid = invs.filter(d => ["sent", "partial", "overdue"].includes(statusOf(d)));
-  const done = [!!j.date, j.status === "completed" || (rep?.stage || 0) >= 1, (rep?.stage || 0) >= 5, sent.length > 0, invs.length > 0 && invs.every(d => statusOf(d) === "paid")];
+  const allPaid = sent.length > 0 && invs.filter(d => statusOf(d) !== "draft").every(d => statusOf(d) === "paid");
+  const delivered = !!rep && (rep.stage || 0) >= 5 && !!(rep.published || rep.photosShared) && rep.shared && !isLocked(rep);
+  const done = [!!j.date, j.status === "completed" || (rep?.stage || 0) >= 1, sent.length > 0, allPaid, delivered];
   const step = done.indexOf(false), bal = r2(unpaid.reduce((s, d) => s + calc(d).balance, 0));
+  const repBtn = rep ? ["Continue the report", "report"] : ["Start the report", "startrep"], repReady = (rep?.stage || 0) >= 4;
+  const repLine = rep ? `Report: ${SG.STAGES[rep.stage || 0].t.toLowerCase()}.` : "Report not started.";
   let next;
   if (j.status === "cancelled") next = { msg: "This job was cancelled.", btns: [["Reopen job", "reopen"]] };
   else if (step === 0) next = { msg: ests.length ? "Pick the flight date once the client is ready." : "Set the flight date — or send an estimate first.", btns: [["Set the date", "date", 1], ...(ests.length ? [] : [["Create estimate", "est"]])] };
   else if (step === 1) next = j.date > today()
     ? { msg: `Flight ${j.date === SG.addDays(today(), 1) ? "tomorrow" : "on " + dayName(j.date)}${j.time ? " at " + fmtTime(j.time) : ""}. Run the checklist and confirm with the client.`, btns: [["Send confirmation", "confirm", 1], ["Mark as flown", "flown"]] }
     : { msg: "Flight day — once the photos are captured, mark it flown and start the report.", btns: [["Mark as flown", "flown", 1]] };
-  else if (step === 2) next = rep ? { msg: `Report: ${SG.STAGES[rep.stage || 0].t.toLowerCase()}.${rep.shared ? "" : " Turn on the client link so they can follow along."}`, btns: [["Continue the report", "report", 1]] } : { msg: "Photos are in — start the report.", btns: [["Start the report", "startrep", 1]] };
-  else if (step === 3) { const acc = ests.find(d => statusOf(d) === "accepted"), draft = invs.find(d => statusOf(d) === "draft");
-    next = draft ? { msg: `Invoice ${draft.number} is ready to send.`, btns: [["Open invoice " + draft.number, "doc:" + draft.id, 1]] }
-      : acc ? { msg: `Report delivered. Bill the accepted estimate ${acc.number}.`, btns: [["Create invoice from " + acc.number, "doc:" + acc.id, 1]] }
-      : { msg: "Report delivered — time to invoice.", btns: [["Create invoice", "inv", 1]] }; }
-  else if (step === 4) { const u = unpaid[0]; next = { msg: `${money(bal)} still owed${u?.dueDate && u.dueDate > u.issueDate ? `, due ${fmtD(u.dueDate)}` : ""}.`, btns: u ? [["Record payment on " + u.number, "doc:" + u.id, 1]] : [] }; }
-  else next = { msg: "Everything’s done — flown, reported and paid.", btns: [] };
-  const label = j.status === "cancelled" ? "Cancelled" : step < 0 ? "Complete" : ["Needs a date", "Scheduled", "Report in progress", "Ready to invoice", "Awaiting payment"][step];
-  const cls = j.status === "cancelled" ? "cancelled" : step < 0 ? "paid" : step === 4 ? "partial" : step === 0 ? "" : "scheduled";
+  else if (step === 2) { const acc = ests.find(d => statusOf(d) === "accepted"), draft = invs.find(d => d.kind !== "advance" && statusOf(d) === "draft");
+    const inv = draft ? ["Open invoice " + draft.number, "doc:" + draft.id] : acc ? ["Create final invoice from " + acc.number, "doc:" + acc.id] : ["Create final invoice", "inv"];
+    next = repReady ? { msg: `${repLine} Send the final invoice — the report unlocks for the client once it’s paid.`, btns: [[...inv, 1], repBtn] }
+      : { msg: `${repLine} Finish it, then send the final invoice — the client sees a blurred preview until it’s paid.`, btns: [[...repBtn, 1], inv] }; }
+  else if (step === 3) { const u = unpaid[0]; next = { msg: `${money(bal)} still owed${u?.dueDate && u.dueDate > u.issueDate ? `, due ${fmtD(u.dueDate)}` : ""}. The report stays locked until it’s paid.`, btns: [...(u ? [["Record payment on " + u.number, "doc:" + u.id, 1]] : []), ...(repReady ? [] : [repBtn])] }; }
+  else if (step === 4) next = !rep ? { msg: "Paid — start the report.", btns: [["Start the report", "startrep", 1]] }
+    : (rep.stage || 0) < 5 || !rep.shared || !(rep.published || rep.photosShared) ? { msg: `Paid. ${repLine} Deliver it when it’s ready.`, btns: [["Deliver the report", "report", 1]] }
+    : { msg: "Paid — the report is unlocked for the client.", btns: [["Open the report", "report", 1]] };
+  else next = { msg: "Everything’s done — flown, invoiced, paid and delivered.", btns: [] };
+  const label = j.status === "cancelled" ? "Cancelled" : step < 0 ? "Complete" : ["Needs a date", "Scheduled", "Ready to invoice", "Awaiting payment", "Ready to deliver"][step];
+  const cls = j.status === "cancelled" ? "cancelled" : step < 0 ? "paid" : step === 3 ? "partial" : step === 0 ? "" : "scheduled";
   return { rep, docs, step: step < 0 ? 5 : step, done, next, label, cls, bal };
 }
 

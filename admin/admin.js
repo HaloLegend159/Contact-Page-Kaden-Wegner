@@ -1,5 +1,5 @@
 // SkyGuard admin — boot, sign-in, navigation, overview and settings.
-import { fb, SG, state, S, $, $$, repRoute, docRoute, syncOrders, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex } from "./core.js";
+import { fb, SG, state, S, $, $$, repRoute, docRoute, syncOrders, syncLocks, esc, money, r2, today, fmtD, clone, calc, statusOf, LBL, ico, toast, modal, confirmBox, getP, setP, fmtTime, debounce, uid, clientIndex } from "./core.js";
 import { renderJobs, renderJob, newJob, jobState, autoTitle, drawJobHead } from "./jobs.js";
 import { renderReports, renderReport, newReportFor } from "./reports.js";
 import { renderBilling, renderDoc, startDoc, normalizeDoc } from "./billing.js";
@@ -82,7 +82,7 @@ export function render() {
   renderOverview(view());
 }
 const liveViews = () => { const [sec, id] = route.parts; return !id && sec !== "settings"; };
-function refresh() { counts(); syncOrders(); if (liveViews() && !document.querySelector(".drawer,.ov")) render(); else if (route.sec === "jobs") drawJobHead(); }
+function refresh() { counts(); syncOrders(); syncLocks(); if (liveViews() && !document.querySelector(".drawer,.ov")) render(); else if (route.sec === "jobs") drawJobHead(); }
 
 /* ---------- overview ---------- */
 function renderOverview(el) {

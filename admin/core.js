@@ -197,12 +197,36 @@ export async function publishDoc(d) {
 }
 export async function unpublishDoc(d) { if (d.shareToken) await fb.remove("shared_docs/" + d.shareToken); delete d.shareToken; }
 
+/* ---------- pay to unlock: until the final invoice is paid the client only gets a blurred preview ---------- */
+export const lockOn = rep => rep.payLock ?? (S().payLock !== false);
+export function payInfo(rep) {
+  const invs = state.docs.filter(d => d.type === "invoice" && d.status !== "void" && ((rep.jobId && d.jobId === rep.jobId) || (rep.docIds || []).includes(d.id)));
+  const live = invs.filter(d => statusOf(d) !== "draft"), finals = live.filter(d => d.kind !== "advance");
+  const unpaid = live.filter(d => statusOf(d) !== "paid" && calc(d).balance > 0.004);
+  return { finals, unpaid, finalPaid: finals.length > 0 && unpaid.length === 0, finalDraft: invs.some(d => d.kind !== "advance" && statusOf(d) === "draft") };
+}
+export const lockSig = rep => { const L = isLocked(rep); return L ? "L:" + payInfo(rep).unpaid.map(d => [d.number, calc(d).balance, SG.payLinkOf(d) || "", d.dueDate || ""].join("|")).join(",") : "open"; };
+export const isLocked = rep => !!(lockOn(rep) && !rep.unlocked && !payInfo(rep).finalPaid);
+function lockedSnapshot(rep, photos, pub) {
+  const pi = payInfo(rep), vis = photos.filter(p => !p.hidden && p.thumbUrl).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const cats = {}; vis.forEach(p => { const k = p.category || ""; cats[k] = (cats[k] || 0) + 1; });
+  const sev = {}; (rep.findings || []).forEach(f => sev[f.severity || "info"] = (sev[f.severity || "info"] || 0) + 1);
+  const reps = (rep.files || []).filter(f => f.type === "application/pdf" && (f.autoPdf || f.report));
+  Object.assign(pub, { locked: 1, published: !!rep.published, photosShared: !!rep.photosShared,
+    lock: { invoices: pi.unpaid.map(d => { const c = calc(d); return { number: d.number, kind: d.kind || "", total: c.total, balance: c.balance, dueDate: d.dueDate || "", token: d.shareToken || "", payLink: SG.payLinkOf(d) }; }), finalSent: pi.finals.length > 0 },
+    preview: { photoCount: vis.length, cats, findings: (rep.findings || []).length, sev, sections: (rep.sections || []).map(x => x.title || "").filter(Boolean).slice(0, 20),
+      reports: reps.map(f => ({ name: f.name, pages: (rep.previews?.[f.id]?.pages || []).slice(0, 8), count: rep.previews?.[f.id]?.count || 0 })),
+      sample: vis.filter(p => p.blurUrl).slice(0, 18).map(p => ({ b: p.blurUrl, w: p.w, h: p.h, g: p.category || "" })) },
+    coverBlur: (vis.find(p => p.id === rep.coverPhotoId && p.blurUrl) || vis.find(p => p.blurUrl))?.blurUrl || "", deliveredDate: rep.deliveredDate || "" });
+  return pub;
+}
 export function buildPublicReport(rep, photos) {
   const pub = { v: 1, kind: "report", title: rep.title, number: rep.number, client: { name: rep.client?.name || "", company: rep.client?.company || "" }, site: rep.site,
     inspectionDate: rep.inspectionDate || "", expectedDate: rep.expectedDate || "", stage: rep.stage || 0, stageNote: rep.stageNote || "", published: !!rep.published,
     stageLog: rep.stageLog || {}, settings: publicSettings(), updatedAt: Date.now() };
   pub.photosShared = !!rep.photosShared;
   if (!rep.published && !rep.photosShared) return pub;
+  if (isLocked(rep)) return lockedSnapshot(rep, photos, pub); // no real photo, file or text ever leaves the admin while locked
   const refs = new Set((rep.sections || []).flatMap(SG.sectionPhotoIds));
   const vis = photos.filter(p => (!p.hidden || refs.has(p.id)) && p.thumbUrl).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const ub = ((vis[0]?.thumbUrl || "").match(/^(https?:\/\/[^?#]*?\/o\/)/) || [])[1] || "";
@@ -215,7 +239,7 @@ export function buildPublicReport(rep, photos) {
     ub, photos: vis.map(p => ({ id: p.id, c: p.caption || "", g: p.category || "", w: p.w, h: p.h, n: p.name || "", s: p.size || 0, t: sh(p.thumbUrl), m: sh(p.webUrl), o: sh(p.origUrl), ...(p.hidden ? { x: 1 } : {}) })),
     ...(rep.published ? {} : { photosOnly: 1 }),
     sections: rep.published ? clone(rep.sections || []) : [], pilot: (rep.details || []).find(d => /pilot/i.test(d.k))?.v || S().pilot || "",
-    files: (rep.files || []).map(f => ({ name: f.name, size: f.size, type: f.type, url: f.url, ...(f.autoPdf ? { main: 1 } : {}) })), links: (rep.links || []).filter(l => l.url),
+    files: (rep.files || []).map(f => ({ name: f.name, size: f.size, type: f.type, url: f.url, ...(f.autoPdf ? { main: 1 } : f.report ? { rp: 1 } : {}) })), links: (rep.links || []).filter(l => l.url),
     coverPhotoId: vset.has(rep.coverPhotoId) ? rep.coverPhotoId : (vis.find(p => !p.hidden) || vis[0])?.id || "",
     disclaimer: rep.disclaimer ?? S().reportDisclaimer, deliveredDate: rep.deliveredDate || "",
     docs: (rep.docIds || []).map(id => state.docs.find(d => d.id === id)).filter(d => d && d.shareToken).map(d => { const c = calc(d); return { token: d.shareToken, type: d.type, kind: d.kind || "", number: d.number, total: c.total, balance: c.balance, status: statusOf(d) }; }),
@@ -225,11 +249,14 @@ export function buildPublicReport(rep, photos) {
 }
 export async function publishReport(rep, photos) {
   if (!rep.token) rep.token = token();
-  if (rep.published) for (const id of rep.docIds || []) { const d = state.docs.find(x => x.id === id); if (d) { const had = d.shareToken; await publishDoc(d); if (!had) await fb.put("docs/" + d.id, d); } }
+  const locked = isLocked(rep);
+  if (locked && (rep.published || rep.photosShared)) for (const d of payInfo(rep).unpaid) { if (!d.shareToken) { await publishDoc(d); await fb.put("docs/" + d.id, d); } else await publishDoc(d); }
+  if (rep.published && !locked) for (const id of rep.docIds || []) { const d = state.docs.find(x => x.id === id); if (d) { const had = d.shareToken; await publishDoc(d); if (!had) await fb.put("docs/" + d.id, d); } }
   const pub = buildPublicReport(rep, photos);
   const size = new Blob([JSON.stringify(pub)]).size;
   if (size > 1000000) throw Object.assign(new Error("too big"), { code: "too-big", size });
   await fb.put("public_reports/" + rep.token, pub);
+  rep.lockState = locked ? "locked" : "open"; rep.lockSig = lockSig(rep);
   return size;
 }
 export const unpublishReport = rep => rep.token ? fb.remove("public_reports/" + rep.token) : Promise.resolve();
@@ -240,12 +267,12 @@ export function orderSnapshot(job) {
   const rep = state.reports.find(r => r.jobId === job.id), sc = SG.scopeOf(rep?.scope) || SG.scopeForService(job.service);
   const docs = state.docs.filter(d => d.jobId === job.id && !["draft", "void"].includes(statusOf(d))).sort((a, b) => (a.issueDate || "").localeCompare(b.issueDate || ""));
   const invs = docs.filter(d => d.type === "invoice");
-  const rs = rep?.stage || 0, flown = job.status === "completed" || rs >= 1, delivered = rs >= 5 && !!rep?.published;
+  const locked = !!rep && isLocked(rep), rs = rep?.stage || 0, flown = job.status === "completed" || rs >= 1, delivered = rs >= 5 && !!rep?.published && !locked;
   const paid = invs.length > 0 && invs.every(d => statusOf(d) === "paid");
-  const pdf = rep?.published ? (rep.files || []).find(f => f.autoPdf) || (rep.files || []).find(f => f.type === "application/pdf") : null;
+  const pdf = rep?.published && !locked ? (rep.files || []).find(f => f.autoPdf) || (rep.files || []).find(f => f.type === "application/pdf") : null;
   return { v: 1, kind: "order", number: jobNoLabel(job), title: job.title || "", service: sc?.title || job.service || "", scope: sc ? { title: sc.title, summary: sc.summary, deliverables: sc.deliverables } : null,
     site: job.site || "", client: { name: job.client?.name || "", company: job.client?.company || "" }, date: job.date || "", time: job.time || "", dueDate: job.dueDate || "", cancelled: job.status === "cancelled",
-    steps: [!!job.date, flown, delivered, invs.some(d => d.kind !== "advance"), paid],
+    steps: [!!job.date, flown, invs.some(d => d.kind !== "advance"), paid, delivered], stepOrder: 2, locked,
     report: rep ? { stage: rs, stageNote: rep.stageNote || "", expectedDate: rep.expectedDate || job.dueDate || "", photoCount: rep.photoCount || 0, published: !!rep.published, photosShared: !!rep.photosShared, shared: !!rep.shared, token: rep.shared ? rep.token : "", pdfUrl: pdf?.url || "", photosOnly: sc ? !sc.report : false } : null,
     docs: docs.map(d => { const c = calc(d); return { token: d.shareToken || "", type: d.type, kind: d.kind || "", number: d.number, issueDate: d.issueDate, dueDate: d.dueDate, total: c.total, balance: c.balance, status: statusOf(d), payLink: d.type === "invoice" ? SG.payLinkOf(d) : "" }; }),
     settings: publicSettings(), updatedAt: Date.now() };
@@ -264,6 +291,17 @@ export const syncOrders = debounce(async () => {
     try { await publishOrder(j); orderSig[j.id] = sig; } catch (e) { console.warn("order sync", e); }
   }
 }, 2500);
+const lockBusy = new Set();
+export const syncLocks = debounce(async () => {
+  for (const r of state.reports.filter(r => r.shared && r.token && (r.published || r.photosShared))) {
+    const want = isLocked(r) ? "locked" : "open", sig = lockSig(r); if ((r.lockSig ? r.lockSig === sig : r.lockState === want) || lockBusy.has(r.id)) continue;
+    if (window._openRep?.id === r.id) continue; // the open report editor republishes on its own
+    lockBusy.add(r.id);
+    try { const ps = await new Promise((res, rej) => { let un = null, done = false; un = fb.watch(`reports/${r.id}/photos`, (list, cache) => { if (done || (cache && !list.length)) return; done = true; setTimeout(() => un && un()); res(list); }, rej); });
+      const prev = r.lockState; await publishReport(r, ps); await fb.merge("reports/" + r.id, { lockState: r.lockState, lockSig: r.lockSig }); if (want === "open" && prev === "locked") toast(`Paid — “${r.title || "report"}” is now unlocked for the client`); }
+    catch (e) { console.warn("lock sync", e); } finally { lockBusy.delete(r.id); }
+  }
+}, 3000);
 export const markOrderSynced = j => { const s = orderSnapshot(j); delete s.updatedAt; orderSig[j.id] = JSON.stringify(s); };
 
 /* ---------- ICS calendar file ---------- */

@@ -1,5 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
-import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport } from "./core.js";
+import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport, isLocked, lockOn, payInfo } from "./core.js";
 
 const STAGES = SG.STAGES;
 export const CATS = ["Overview", "Front elevation", "Rear elevation", "Left elevation", "Right elevation", "Roof slopes", "Ridges & hips", "Valleys", "Flashing & penetrations", "Chimney", "Vents & pipe boots", "Gutters & downspouts", "Skylights", "Damage close-ups", "Siding & exterior", "Other"];
@@ -159,7 +159,7 @@ function openCtx(id, base, tab, opts) {
     ctx?.unsub?.();
     ctx = { id, R: clone(base), photos: [], tab: tab || "overview", sel: new Set(), filt: new Set(), closed: new Set(), loaded: false, base: opts.base || `#/reports/${id}`, home: opts.home || "#/reports", embedded: !!opts.embedded };
     ctx.unsub = fb.watch(`reports/${id}/photos`, list => { if (!ctx || ctx.id !== id) return; ctx.photos = list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); ctx.loaded = true; syncMeta(); if (ctx.photosOnly) drawPhotoShare(); if (!document.querySelector(".lightbox,.ov") && (ctx.tab === "photos" || ((ctx.tab === "findings" || ctx.tab === "pages") && !document.activeElement?.closest("#tab")))) drawTab(); else drawHeadBits(); }, () => toast("Couldn’t load photos"));
-    window._leave = () => { saveRep.flush(); publishSoon.flush(); ctx?.unsub?.(); ctx = null; };
+    window._openRep = { id }; window._leave = () => { saveRep.flush(); publishSoon.flush(); ctx?.unsub?.(); ctx = null; window._openRep = null; };
   }
 }
 const REPORT_SHELL = R => `<div class="topline">${ctx.embedded ? "" : `<a class="btn ghost" href="#/reports">${ico("back")} Reports</a>`}<span class="spacer"></span><span class="sub" id="rState">Saved</span>
@@ -226,7 +226,7 @@ const saveRep = debounce(async () => {
 }, 700);
 const publishSoon = debounce(async () => {
   if (!ctx || !ctx.R.shared) return;
-  try { await publishReport(ctx.R, ctx.photos); ctx.R.publishedAt = Date.now(); saveRep(); const ps = $("#pubState"); if (ps) ps.textContent = "Client page updated just now"; }
+  try { if (isLocked(ctx.R) && (ctx.R.published || ctx.R.photosShared)) await preparePreview(true); if (!ctx) return; await publishReport(ctx.R, ctx.photos); ctx.R.publishedAt = Date.now(); saveRep(); const ps = $("#pubState"); if (ps) ps.textContent = "Client page updated just now"; }
   catch (e) { if (e.code === "too-big") toast("Too many photos to show on one client page — hide some, or split the report"); else toast("Couldn’t update the client page — check your connection"); }
 }, 2500);
 function change(pub = true) { setState("Unsaved changes…"); saveRep(); if (pub && ctx?.R.shared) publishSoon(); }
@@ -644,9 +644,10 @@ function tabFindings(box) {
 /* files & links */
 function tabFiles(box) {
   const R = ctx.R; R.files = R.files || []; R.links = R.links || [];
-  box.innerHTML = `<div class="cols"><section class="card"><div class="card-h"><h2>Files</h2><label class="btn sm">${ico("up")} Upload finished report PDF<input type="file" id="fMain" accept="application/pdf,.pdf" hidden></label><label class="btn sm pri">${ico("up")} Upload files<input type="file" id="fIn" multiple hidden></label></div><div class="card-b">
+  box.innerHTML = `<div class="cols"><section class="card"><div class="card-h"><h2>Files</h2><label class="btn sm">${ico("up")} Upload report PDFs<input type="file" id="fMain" accept="application/pdf,.pdf" multiple hidden></label><label class="btn sm pri">${ico("up")} Upload files<input type="file" id="fIn" multiple hidden></label></div><div class="card-b">
     <p class="mini" style="margin:0 0 10px">PDFs, videos, orthomosaics, ZIPs — anything your client should be able to download.</p><div class="queue" id="fq"></div>
-    <div class="linked">${R.files.map((f, i) => `<div class="lk" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff">${ico("dl")}<span class="grow"><a href="${esc(f.url)}" target="_blank" rel="noopener"><b>${esc(f.name)}</b></a>${f.autoPdf ? ` <span class="pill live">Main report PDF</span>` : ""}<br><small class="sub">${fmtSize(f.size || 0)}</small></span><button class="icon-btn" data-fdel="${i}" aria-label="Remove file">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No files yet. Tip: use <b>PDF → Attach to client page</b> to put the finished report PDF here.</p>`}</div></div></section>
+    <div class="linked">${R.files.map((f, i) => `<div class="lk" style="display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff">${ico("dl")}<span class="grow"><a href="${esc(f.url)}" target="_blank" rel="noopener"><b>${esc(f.name)}</b></a>${f.autoPdf ? ` <span class="pill live">Main report</span>` : f.report ? ` <span class="pill">Report</span>` : ""}<br><small class="sub">${fmtSize(f.size || 0)}${(f.autoPdf || f.report) ? (ctx.R.previews?.[f.id] ? " · blurred preview ready" : "") : ""}</small></span>
+      ${f.type === "application/pdf" ? `<button class="btn sm" data-fmenu="${i}" aria-label="Options for ${esc(f.name)}">⋯</button>` : ""}<button class="icon-btn" data-fdel="${i}" aria-label="Remove file">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No files yet. Tip: use <b>PDF → Attach to client page</b> to put the finished report PDF here.</p>`}</div></div></section>
    <section class="card"><div class="card-h"><h2>Links</h2><button class="btn sm" id="lAdd">${ico("plus")} Add link</button></div><div class="card-b">
     <p class="mini" style="margin:0 0 10px">Video tours, 3D models, a shared folder — shown as buttons on the client page.</p>
     <div style="display:flex;flex-direction:column;gap:8px">${R.links.map((l, i) => `<div class="row" data-li="${i}" style="flex-wrap:nowrap"><input class="in" data-lk="label" value="${esc(l.label)}" placeholder="Button text" style="flex:0 0 38%"><input class="in" data-lk="url" value="${esc(l.url)}" placeholder="https://…"><button class="icon-btn" data-ldel aria-label="Remove link">${ico("x")}</button></div>`).join("") || `<p class="mini" style="margin:0">No links yet.</p>`}</div></div></section></div>`;
@@ -654,23 +655,30 @@ function tabFiles(box) {
   box.onclick = async e => {
     if (e.target.closest("#lAdd")) { R.links.push({ label: "", url: "" }); change(); tabFiles(box); $$("[data-lk=label]", box).at(-1).focus(); drawHeadBits(); }
     const ld = e.target.closest("[data-ldel]"); if (ld) { R.links.splice(+ld.closest("[data-li]").dataset.li, 1); change(); tabFiles(box); drawHeadBits(); }
+    const fm = e.target.closest("[data-fmenu]"); if (fm) { const f = R.files[+fm.dataset.fmenu]; return menu(fm, [
+      { label: "Rename", fn: () => { const ext = /\.pdf$/i.test(f.name) ? ".pdf" : "", v = prompt("Name your client sees:", f.name.replace(/\.pdf$/i, ""))?.trim(); if (!v) return; f.name = v.replace(/[\\/:*?"<>|]/g, "") + ext; change(); tabFiles(box); } },
+      ...(!f.autoPdf ? [{ label: "Make it the main report", fn: () => { R.files.forEach(x => { if (x.autoPdf) { x.autoPdf = false; x.report = true; } }); f.autoPdf = true; f.report = false; R.files = [f, ...R.files.filter(x => x !== f)]; change(); tabFiles(box); } }] : []),
+      ...(!f.autoPdf ? [{ label: f.report ? "It’s not a report (extra file)" : "It’s a report", fn: () => { f.report = !f.report; change(); tabFiles(box); } }] : []),
+      ...(i => i > 0 ? [{ label: "Move up", fn: () => { R.files.splice(i - 1, 0, R.files.splice(i, 1)[0]); change(); tabFiles(box); } }] : [])(+fm.dataset.fmenu)]); }
     const fd = e.target.closest("[data-fdel]"); if (fd) { const f = R.files[+fd.dataset.fdel]; if (!await confirmBox("Remove this file?", f.name, "Remove", true)) return; R.files.splice(+fd.dataset.fdel, 1); change(); tabFiles(box); drawHeadBits(); fb.removeFile(f.path).catch(() => {}); }
   };
-  $("#fMain").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) await uploadMainPdf(f); };
+  $("#fMain").onchange = async e => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) await uploadReportPdfs(fs); };
   $("#fIn").onchange = async e => { const files = [...e.target.files]; e.target.value = ""; for (const f of files) await addFile(f, f.name); };
 }
-/* a finished report made elsewhere becomes the report's main PDF (replaces any generated one) */
-async function uploadMainPdf(file) {
-  if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) return toast("Choose a PDF file");
-  const R = ctx.R, id = uid(), path = `reports/${R.id}/files/${id}-${file.name.replace(/[^\w.\- ]+/g, "_").slice(-80)}`;
-  toast("Uploading report PDF…");
-  try {
-    const url = await fb.upload(path, file, "application/pdf");
-    const old = (R.files || []).filter(f => f.autoPdf); R.files = (R.files || []).filter(f => !f.autoPdf);
-    R.files.unshift({ id, name: file.name, size: file.size, type: "application/pdf", path, url, autoPdf: true, uploaded: true }); change();
-    old.forEach(f => fb.removeFile(f.path).catch(() => {}));
-    toast("Report PDF added — it’s the main download on the client page"); if (ctx.tab === "files") drawTab(); else drawHeadBits();
-  } catch (e) { toast("Upload failed — check your connection"); }
+/* finished report PDFs made elsewhere — one job can have several (e.g. one per building). The first becomes the main report. */
+async function uploadReportPdfs(files) {
+  files = files.filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)); if (!files.length) return toast("Choose PDF files");
+  const R = ctx.R, rid = R.id; R.files = R.files || []; let n = 0;
+  for (const file of files) {
+    const id = uid(), path = `reports/${rid}/files/${id}-${file.name.replace(/[^\w.\- ]+/g, "_").slice(-80)}`;
+    toast(files.length > 1 ? `Uploading report ${n + 1} of ${files.length}…` : "Uploading report PDF…");
+    try { const url = await fb.upload(path, file, "application/pdf"); if (ctx?.R.id !== rid) return;
+      const main = !R.files.some(f => f.autoPdf), rec = { id, name: file.name, size: file.size, type: "application/pdf", path, url, uploaded: true, ...(main ? { autoPdf: true } : { report: true }) };
+      main ? R.files.unshift(rec) : R.files.splice(R.files.filter(f => f.autoPdf || f.report).length, 0, rec);
+      if (lockOn(R)) await previewFor(rec, file); n++; change(); if (ctx.tab === "files") drawTab(); else drawHeadBits(); }
+    catch (e) { toast(`Upload failed for ${file.name} — check your connection`); }
+  }
+  if (n) toast(n > 1 ? `${n} report PDFs added — clients can download each one` : "Report PDF added to the client page");
 }
 async function addFile(blob, name) {
   const R = ctx.R, id = uid(), safe = name.replace(/[^\w.\- ]+/g, "_").slice(-90), path = `reports/${R.id}/files/${id}-${safe}`;
@@ -680,6 +688,66 @@ async function addFile(blob, name) {
   catch (e) { row.querySelector("small").textContent = "failed"; toast("Upload failed — check your connection"); }
 }
 
+
+/* ---------- pay to unlock: blurred previews ---------- */
+let pdfjsP = null;
+function pdfjs() {
+  return pdfjsP ||= new Promise((res, rej) => { if (window.pdfjsLib) return res(window.pdfjsLib);
+    const s = document.createElement("script"); s.src = "../portal/pdf.min.js"; s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "../portal/pdf.worker.min.js"; res(window.pdfjsLib); }; s.onerror = () => { pdfjsP = null; rej(new Error("pdfjs")); }; document.head.appendChild(s); });
+}
+const canvasJpeg = (c, q = .55) => new Promise(r => c.toBlob(r, "image/jpeg", q));
+/* page images are rendered tiny (≈110px wide) and blurred, so no text can be read back out of them */
+async function makePreview(rid, fileId, blob) {
+  const lib = await pdfjs(), doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise, pages = [], n = Math.min(doc.numPages, 8);
+  for (let i = 1; i <= n; i++) {
+    const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: 330 / v0.width });
+    const big = document.createElement("canvas"); big.width = Math.round(v.width); big.height = Math.round(v.height);
+    await pg.render({ canvasContext: big.getContext("2d"), viewport: v }).promise;
+    const W = 110, H = Math.round(W * big.height / big.width), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+    x.filter = "blur(1.2px)"; x.drawImage(big, 0, 0, W, H);
+    const path = `reports/${rid}/preview/${fileId}-${i}.jpg`, url = await fb.upload(path, await canvasJpeg(c), "image/jpeg"); pages.push({ url, w: W, h: H, path });
+  }
+  return { pages, count: doc.numPages };
+}
+async function previewFor(f, blob) {
+  const R = ctx.R; try { if (!blob) { const r = await fetch(f.url); if (!r.ok) throw 0; blob = await r.blob(); }
+    const pv = await makePreview(R.id, f.id, blob); R.previews = { ...(R.previews || {}), [f.id]: pv }; return true; }
+  catch (e) { console.warn("preview", e); return false; }
+}
+/* a few photos get a tiny blurred copy for the locked page (never the real image) */
+async function blurSample(p) {
+  const r = await fetch(p.thumbUrl); if (!r.ok) throw 0; const bm = await createImageBitmap(await r.blob());
+  const W = 36, H = Math.max(1, Math.round(W * bm.height / bm.width)), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+  x.filter = "blur(1px)"; x.drawImage(bm, 0, 0, W, H);
+  const path = `reports/${ctx.id}/blur/${p.id}.jpg`, url = await fb.upload(path, await canvasJpeg(c, .6), "image/jpeg");
+  return { url, path };
+}
+let prepping = null;
+async function preparePreview(quiet) {
+  if (prepping) return prepping;
+  return prepping = (async () => {
+    const R = ctx.R, rid = ctx.id, vis = ctx.photos.filter(p => !p.hidden && p.thumbUrl); let fail = 0, made = 0;
+    const pick = [], seen = new Set(); vis.forEach(p => { const k = p.category || ""; if (!seen.has(k) && pick.length < 18) { seen.add(k); pick.push(p); } }); vis.forEach(p => { if (pick.length < 18 && !pick.includes(p)) pick.push(p); });
+    for (const p of pick.filter(p => !p.blurUrl)) { try { const b = await blurSample(p); if (ctx?.id !== rid) return; p.blurUrl = b.url; p.paths = [...new Set([...(p.paths || []), b.path])]; await fb.put(`reports/${rid}/photos/${p.id}`, p); made++; } catch (e) { fail++; } }
+    for (const f of (R.files || []).filter(f => f.type === "application/pdf" && (f.autoPdf || f.report) && !R.previews?.[f.id])) { if (await previewFor(f)) made++; else fail++; }
+    if (made) change(false);
+    if (fail && !quiet) toast("Some previews couldn’t be made — check the storage CORS step in the setup guide");
+    return { made, fail };
+  })().finally(() => { prepping = null; });
+}
+function lockCard() {
+  const R = ctx.R, on = lockOn(R), locked = isLocked(R), pi = payInfo(R), owed = pi.unpaid.reduce((s, d) => s + calc(d).balance, 0);
+  const status = !on ? `<span class="pill">Off</span>` : locked ? `<span class="pill lockpill">🔒 Locked</span>` : `<span class="pill live">Unlocked</span>`;
+  const why = !on ? "Your client gets the full report as soon as you share it." : R.unlocked ? "You unlocked it by hand — your client has the full report." : locked
+    ? (pi.unpaid.length ? `Your client sees a blurred preview and a button to pay ${pi.unpaid.map(d => d.number).join(", ")} (${money(owed)} owed). It unlocks by itself when you record the payment.` : pi.finalDraft ? "Send the final invoice — your client sees a blurred preview until it’s paid." : "Create and send the final invoice — your client sees a blurred preview until it’s paid.")
+    : "The final invoice is paid, so your client has the full report.";
+  return `<section class="card card-b lockcard"><div class="row" style="margin-bottom:6px"><h2 style="margin:0">Pay to unlock</h2>${status}</div>
+    <p class="mini" style="margin:0 0 10px">${why}</p>
+    <label class="chk"><input type="checkbox" id="lkOn" ${on ? "checked" : ""}> Keep the report and photos locked until the final invoice is paid</label>
+    ${on ? `<div class="row" style="margin-top:10px">${R.unlocked ? `<button class="btn sm" id="lkRe">Lock it again</button>` : `<button class="btn sm" id="lkNow">Unlock now (paid another way)</button>`}${R.shared && (R.published || R.photosShared) ? `<button class="btn sm" id="lkPrep">Refresh blurred preview</button>` : ""}</div>
+      <p class="mini" style="margin:8px 0 0">While locked, the client page only gets tiny blurred copies of a few photos and your report pages — never the real files, photos or text — so there’s nothing to download or copy until they pay.</p>` : ""}</section>`;
+}
+
 /* share */
 async function setShare(mode) {
   const R = ctx.R, was = R.shared;
@@ -687,7 +755,7 @@ async function setShare(mode) {
   if (mode === "full" && !ctx.photos.some(p => !p.hidden) && !(R.summary || "").trim() && !(R.files || []).some(f => f.autoPdf)) { toast("Add photos, a summary or a report PDF before sharing the full report"); return; }
   if (mode === "full" && R.stage < 5) { R.stage = 5; R.stageLog = { ...R.stageLog, 5: today() }; R.deliveredDate = R.deliveredDate || today(); }
   R.shared = true; R.published = mode === "full";
-  try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); toast(was ? "Client page updated" : "Client link is on — copy it below"); }
+  try { if (isLocked(R)) { toast("Making the blurred preview…"); await preparePreview(); } await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); toast(isLocked(R) && mode === "full" ? "Shared — locked until the final invoice is paid" : was ? "Client page updated" : "Client link is on — copy it below"); }
   catch (e) { R.shared = was; toast(e.code === "too-big" ? "Too many photos for one client page — hide some first" : "Couldn’t turn on the link — check your connection"); }
   drawTab();
 }
@@ -710,13 +778,17 @@ function tabShare(box) {
      <div class="row"><span class="sub" id="pubState">${R.publishedAt ? "Client page updated " + ago(R.publishedAt) : ""}</span><span class="spacer"></span><button class="btn sm" id="repub">Update client page now</button></div>
      <p class="mini" style="margin:0">Changes you make keep the client page up to date automatically. Anyone with the link can view it, so share it only with your client.</p>` : `<p class="mini" style="margin:0">Pick “Progress only” to give your client a link they can watch, or “Full report” when it’s finished.</p>`}
    </section>
-   <section class="card card-b"><h2 style="margin-bottom:6px">Billing on the report page</h2><p class="mini" style="margin:0 0 12px">Ticked estimates and invoices appear on the full report with view, PDF and pay buttons.</p>
+   <div style="display:flex;flex-direction:column;gap:18px">${lockCard()}<section class="card card-b"><h2 style="margin-bottom:6px">Billing on the report page</h2><p class="mini" style="margin:0 0 12px">Ticked estimates and invoices appear on the full report with view, PDF and pay buttons.</p>
     <div class="linked">${related.map(d => { const s = statusOf(d); return `<label class="lk" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:#fff"><input type="checkbox" data-doc="${esc(d.id)}" ${(R.docIds || []).includes(d.id) ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--accent)"><span class="grow"><b>${esc(d.number)}</b> <small class="sub">${esc(SG.docTitle(d))} · ${fmtD(d.issueDate)}</small></span><span class="pill ${s}">${LBL[s]}</span><b>${money(calc(d).total)}</b></label>`; }).join("") || `<p class="mini" style="margin:0">No estimates or invoices for this client yet.</p>`}</div>
-   </section></div>`;
+   </section></div></div>`;
+  box.onchange = e => { if (e.target.id === "lkOn") { R.payLock = e.target.checked; if (!R.payLock) R.unlocked = false; change(); toast(R.payLock ? "Locked until the final invoice is paid" : "Lock turned off"); drawTab(); } };
   box.onclick = async e => {
     const m = e.target.closest("[data-mode]"); if (m) return setShare(m.dataset.mode);
     if (e.target.closest("#cp")) copy(link);
     if (e.target.closest("#cpMsg")) copy(body, "Message copied");
+    if (e.target.closest("#lkNow")) { if (!await confirmBox("Unlock the report now?", "Your client gets the full report, photos and downloads right away, even though the final invoice isn’t marked paid.", "Unlock")) return; R.unlocked = true; change(); toast("Unlocked — the client page now has everything"); return drawTab(); }
+    if (e.target.closest("#lkRe")) { R.unlocked = false; change(); toast("Locked again until the final invoice is paid"); return drawTab(); }
+    if (e.target.closest("#lkPrep")) { const b = e.target.closest("#lkPrep"); b.disabled = true; b.textContent = "Working…"; for (const p of ctx.photos) delete p._x; const r = await preparePreview(); toast(r.fail ? "Some previews couldn’t be made" : "Preview refreshed"); publishSoon(); return drawTab(); }
     if (e.target.closest("#cpPh")) copy(photosLink(R.token), "Photo gallery link copied");
     if (e.target.closest("#repub")) { publishSoon.cancel(); try { await publishReport(R, ctx.photos); R.publishedAt = Date.now(); change(false); $("#pubState").textContent = "Client page updated just now"; toast("Client page updated"); } catch (err) { toast("Couldn’t update — check your connection"); } }
   };
@@ -736,15 +808,15 @@ function pdfModal() {
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="pApp" ${!hasSec && vis <= 300 ? "checked" : ""}> Add a photo log of every photo (${vis})</label>
     <p class="mini">${R.shared ? "The “Photo gallery” button links to the client page." : "Tip: turn on the client link first so the “Photo gallery” button works."}</p>
     <div id="pProg" hidden style="margin-top:12px"><div class="bar"><i style="width:0"></i></div><p class="mini" id="pTxt">Starting…</p></div>`,
-    foot: `<label class="btn ghost" style="margin-right:auto">${ico("up")} Upload a report I already made<input type="file" id="pOwn" accept="application/pdf,.pdf" hidden></label><button class="btn" data-close>Close</button><button class="btn" id="pAttach">Make & attach to client page</button><button class="btn pri" id="pGo">${ico("dl")} Make & download</button>` });
+    foot: `<label class="btn ghost" style="margin-right:auto">${ico("up")} Upload reports I already made<input type="file" id="pOwn" accept="application/pdf,.pdf" multiple hidden></label><button class="btn" data-close>Close</button><button class="btn" id="pAttach">Make & attach to client page</button><button class="btn pri" id="pGo">${ico("dl")} Make & download</button>` });
   const run = async attach => {
     const ov = m.el; $$(".modal-f .btn", ov).forEach(b => b.disabled = true); $("#pProg", ov).hidden = false;
     try {
       const blob = await SG.buildReportPDF(pdfShape(R, ctx.photos), { appendix: $("#pApp", ov).checked, findings: $("#pFind", ov) ? $("#pFind", ov).checked : true, galleryUrl: R.shared ? photosLink(R.token) : "" }, (f, t) => { $("#pProg i", ov).style.width = Math.round(f * 100) + "%"; $("#pTxt", ov).textContent = t; });
       const name = `${(R.title || "Inspection Report")}${R.site ? " - " + R.site.split("\n")[0] : ""}`.replace(/[\\/:*?"<>|]/g, "").slice(0, 110) + ".pdf";
-      if (attach) { $("#pTxt", ov).textContent = "Uploading to the client page…"; const old = (R.files || []).filter(f => f.autoPdf); R.files = (R.files || []).filter(f => !f.autoPdf);
+      if (attach) { $("#pTxt", ov).textContent = "Uploading to the client page…"; const old = (R.files || []).filter(f => f.autoPdf && !f.uploaded); R.files = (R.files || []).filter(f => !(f.autoPdf && !f.uploaded)); R.files.forEach(f => { if (f.autoPdf) { f.autoPdf = false; f.report = true; } });
         const id = uid(), path = `reports/${R.id}/files/${id}-report.pdf`; const url = await fb.upload(path, blob, "application/pdf", p => { $("#pProg i", ov).style.width = Math.round(p * 100) + "%"; });
-        R.files.unshift({ id, name, size: blob.size, type: "application/pdf", path, url, autoPdf: true }); change(); old.forEach(f => fb.removeFile(f.path).catch(() => {}));
+        const rec = { id, name, size: blob.size, type: "application/pdf", path, url, autoPdf: true }; R.files.unshift(rec); if (lockOn(R)) { $("#pTxt", ov).textContent = "Making the blurred preview…"; await previewFor(rec, blob); } change(); old.forEach(f => { fb.removeFile(f.path).catch(() => {}); (R.previews?.[f.id]?.pages || []).forEach(x => x.path && fb.removeFile(x.path).catch(() => {})); if (R.previews) delete R.previews[f.id]; });
         toast("PDF attached — clients can download it from the report page"); }
       else SG.saveBlob(name, blob);
       $("#pTxt", ov).textContent = `Done · ${fmtSize(blob.size)}`;
@@ -752,7 +824,7 @@ function pdfModal() {
     $$(".modal-f .btn", ov).forEach(b => b.disabled = false); drawHeadBits();
   };
   $("#pGo", m.el).onclick = () => run(false); $("#pAttach", m.el).onclick = () => run(true);
-  $("#pOwn", m.el).onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; m.close(); await uploadMainPdf(f); };
+  $("#pOwn", m.el).onchange = async e => { const fs = [...e.target.files]; e.target.value = ""; if (!fs.length) return; m.close(); await uploadReportPdfs(fs); };
 }
 
 /* ---------- more ---------- */

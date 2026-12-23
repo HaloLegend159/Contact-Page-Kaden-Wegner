@@ -415,3 +415,5 @@ a.ev{text-decoration:none;display:block}
 .hidnote svg{width:18px;height:18px;flex:none}
 .hidnote span{flex:1;min-width:180px}
 .ph .sel,.ph .tags,.ph .eyeb,.ph .mv{z-index:2}
+.pill.lockpill{background:#fdf0ef;color:#b42318;border-color:#f3c7c2}
+.lockcard{border-left:4px solid var(--accent)}
