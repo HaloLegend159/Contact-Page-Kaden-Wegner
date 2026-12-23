@@ -255,6 +255,7 @@ footer b{color:var(--ink)}
 .lkph.more{display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--navy);color:#fff}.lkph.more b{font-size:24px}.lkph.more span{font-size:13px;opacity:.8}
 .lkcontents{margin:0;padding-left:22px;columns:2;column-gap:30px}.lkcontents li{padding:3px 0}
 @media (max-width:640px){.lkpages{grid-template-columns:repeat(2,1fr);gap:10px}.lkgal{grid-template-columns:repeat(3,1fr);gap:5px}.lkcontents{columns:1}}
+.dl .dlh{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:6px 2px 2px}.dl .dlh:first-child{margin-top:0}
 </style>
 </head>
 <body>
@@ -385,7 +386,7 @@ function drawPhotos() {
   document.title = `Photos — ${(p.site || p.title || "").split("\n")[0]} · SkyGUARD`;
   app.innerHTML = `<div class="plain-hero" ${cov ? `style="background:linear-gradient(180deg,rgba(14,42,71,.72),rgba(8,22,38,.95)),url('${esc(safeUrl(cov.webUrl))}') center/cover"` : ""}><div class="wrap"><div class="eyebrow">Photo gallery</div>
      <h1 style="font-size:clamp(26px,5vw,40px);margin:8px 0 6px">${esc((p.site || "").split("\n")[0] || p.title || "Inspection photos")}</h1><div style="color:#d6e2ef;font-size:16px">${G.length} photos${p.inspectionDate ? " · captured " + fmtLong(p.inspectionDate) : ""}${p.number ? " · " + esc(p.number) : ""}</div>
-     <div class="row" style="margin-top:18px">${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}${p.published ? `<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a>` : ""}</div></div></div>
+     <div class="row" style="margin-top:18px">${(p.files || []).filter(f => (f.main || f.rp) && f.url).map(f => `<a class="btn" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener" style="background:#fff;color:var(--ink)">${ico("pdf")} ${esc(String(f.name || "Report").replace(/\.pdf$/i, ""))}</a>`).join("")}${G.length ? `<button class="btn pri" id="zipAll">${ico("zip")} Download all photos · ${fmtSize(total)}</button>` : ""}${p.published ? `<a class="btn" href="?r=${encodeURIComponent(qs.get("r"))}${ORDER ? "&from=" + encodeURIComponent(ORDER) : ""}" style="background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)">View the full report</a>` : ""}</div></div></div>
    <main><div class="wrap wide">${backToOrder()}<p class="mute" style="margin:0 0 14px;font-size:15px">Photos are grouped by area. Tap any photo to see it full screen and save the full-resolution original, or download a whole group with its <b>Download</b> button.</p>${G.length ? `<div id="gal"></div>` : `<div class="card pad">Photos will appear here soon.</div>`}</div></main>`;
   if (G.length) drawGallery();
   app.onclick = e => { const b = e.target.closest("[data-ph]"); if (b) return lightbox(galIds, galIds.indexOf(b.dataset.ph)); if (e.target.closest("#zipAll") || e.target.closest("#zipAll2")) return zipAll(); if (e.target.closest("#zipCat")) return zipAll(gal().filter(inGalF), [...galF].map(k => cLast(k)).join(", ")); };
@@ -575,7 +576,9 @@ async function loadOrder(t) {
   const flight = o.date ? `${fmtLong(o.date)}${o.time ? " at " + new Date("2000-01-01T" + o.time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : ""}` : "";
   const docs = o.docs || [];
   const owe = docs.filter(d => d.type === "invoice" && !["paid", "void"].includes(d.status) && d.balance > 0), oweAmt = owe.reduce((s, d) => s + d.balance, 0);
-  const cover = G[0];
+  const cover = G.find(p => p.id === P?.coverPhotoId) || G[0];
+  const pdfs = (P?.files || []).filter(f => (f.main || f.rp) && f.url).sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
+  if (!pdfs.length && r?.pdfUrl) pdfs.push({ name: "Report.pdf", url: r.pdfUrl, size: 0, main: 1 });
   app.innerHTML = `<div class="plain-hero" ${cover ? `style="background:linear-gradient(180deg,rgba(14,42,71,.75),rgba(8,22,38,.95)),url('${esc(safeUrl(cover.webUrl))}') center/cover"` : ""}><div class="wrap"><div class="eyebrow">My order${o.number ? " · #" + esc(o.number) : ""}</div>
      <h1 style="font-size:clamp(26px,5vw,40px);margin:8px 0 6px">${esc(o.service || o.title || "Your SkyGuard order")}</h1><div style="color:#d6e2ef;font-size:17px">${esc((o.site || "").replace(/\n/g, ", "))}</div>
      ${o.client?.name ? `<div style="color:#b9cadb;font-size:14px;margin-top:10px">Prepared for <b style="color:#fff">${esc([o.client.name, o.client.company].filter(Boolean).join(" · "))}</b></div>` : ""}</div></div>
@@ -591,9 +594,10 @@ async function loadOrder(t) {
      <section class="card pad"><h2 style="margin-bottom:10px">${photosOnly ? "Your photos" : "Your report"}</h2>
       ${o.locked && (r?.published || r?.photosShared) && r.token ? `<div class="note" style="margin:0 0 12px">Your ${photosOnly ? "photos are" : "report is"} ready — pay the invoice below to get ${photosOnly ? "them" : "it"}.</div><div class="dl"><a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>Your ${photosOnly ? "photos" : "report"}</b><small>Available after payment</small></span></a></div>`
       : (r?.published || r?.photosShared) && r.token ? `<div class="dl">
-        ${!photosOnly && r.published ? `<a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>View the report</b><small>Findings, annotated photos and recommendations</small></span></a>` : ""}
-        ${r.pdfUrl ? `<a href="${esc(safeUrl(r.pdfUrl))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>Download the PDF report</b><small>Print it or send it to your insurer</small></span></a>` : ""}
-        ${G.length ? `<a class="${photosOnly ? "main-dl" : ""}" href="?r=${encodeURIComponent(r.token)}&view=photos${from}"><span class="ic">${ico("link")}</span><span><b>See all ${G.length} photos</b><small>Browse full screen, by roof section</small></span></a>
+        ${pdfs.length ? `<div class="dlh">${pdfs.length > 1 ? `Reports (${pdfs.length})` : "Report"}</div>${pdfs.map((f, i) => `<a class="${i === 0 ? "main-dl" : ""}" href="${esc(safeUrl(f.url))}" target="_blank" rel="noopener"><span class="ic">${ico("pdf")}</span><span><b>${esc(String(f.name || "Report").replace(/\.pdf$/i, ""))}</b><small>PDF report${f.size ? " · " + fmtSize(f.size) : ""}</small></span></a>`).join("")}` : ""}
+        ${!photosOnly && r.published && !pdfs.length ? `<a class="main-dl" href="?r=${encodeURIComponent(r.token)}${from}"><span class="ic">${ico("file")}</span><span><b>View the report</b><small>Findings, annotated photos and recommendations</small></span></a>` : ""}
+        ${G.length ? `<div class="dlh">Photos</div>` : ""}
+        ${G.length ? `<a class="${photosOnly && !pdfs.length ? "main-dl" : ""}" href="?r=${encodeURIComponent(r.token)}&view=photos${from}"><span class="ic">${ico("link")}</span><span><b>See all ${G.length} photos</b><small>Browse full screen, by roof section</small></span></a>
         <button id="oZip"><span class="ic">${ico("zip")}</span><span><b>Download all photos</b><small>${G.length} originals · ${fmtSize(G.reduce((s, x) => s + (x.size || 0), 0))} · ZIP</small></span></button>` : ""}</div>`
       : `<p class="mute" style="margin:0">${o.steps[1] ? `We’re working on it${(r?.expectedDate || o.dueDate) ? ` — due ${fmtLong(r?.expectedDate || o.dueDate)}` : ""}. It will appear right here, along with ${photosOnly ? "every photo to download" : "your photos and the PDF"}.` : `Your ${photosOnly ? "photos" : "report"} will appear here after the flight.`}</p>`}</section></div>
     <section class="card pad" style="margin-top:16px"><div class="row" style="margin-bottom:10px"><h2 style="margin-right:auto">Estimates & invoices</h2>${oweAmt > 0 ? `<b style="color:var(--accent)">${money(oweAmt)} due</b>` : ""}</div>
