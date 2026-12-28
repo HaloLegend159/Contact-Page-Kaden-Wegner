@@ -843,7 +843,7 @@ export function pdfShape(R, photos, B) {
   const pub = buildPublicReport({ ...R, published: true, unlocked: true, payLock: false }, photos); // the PDF always gets the real photos
   const P = pub.photos.map(p => ({ id: p.id, x: p.x, caption: p.c, category: p.g, thumbUrl: /^(https?:|blob:|data:)/.test(p.t) ? p.t : pub.ub + p.t, webUrl: /^(https?:|blob:|data:)/.test(p.m) ? p.m : pub.ub + p.m, origUrl: /^(https?:|blob:|data:)/.test(p.o) ? p.o : (p.o ? pub.ub + p.o : "") }));
   const out = { ...pub, photos: P };
-  if (B) Object.assign(out, { sections: B.sections || [], building: B.name || "", scopeKind: B.scope || "basic", condText: B.condition || "", coverage: B.coverage || "", locLine: B.location || "", coverPhotoId: B.coverPhotoId || R.coverPhotoId || pub.coverPhotoId,
+  if (B) Object.assign(out, { sections: B.sections || [], building: B.name || "", scopeKind: B.scope || "basic", condText: B.condition || "", coverage: B.coverage || "", recText: B.rec || "", locLine: B.location || "", coverPhotoId: B.coverPhotoId || R.coverPhotoId || pub.coverPhotoId,
     closing: (B.sections || []).find(x => x.type === "closing")?.closing || {} });
   return out;
 }
@@ -931,7 +931,7 @@ function pickPhotos({ title = "Choose photos", multi = true, selected = [] } = {
 const thumbOf = id => ctx.photos.find(p => p.id === id)?.thumbUrl || "";
 const slot = (id, attrs, label = "Pick photo") => id && thumbOf(id) ? `<button class="slot has" ${attrs} title="Change photo"><img src="${esc(thumbOf(id))}" alt=""></button>` : `<button class="slot" ${attrs}>${ico("img")}<span>${label}</span></button>`;
 /* ---------- buildings: one job can have several buildings, each with its own report PDF ---------- */
-const levelOf = R => /comprehensive|complete/i.test(SG.scopeOf(R.scope)?.title || "") ? "comprehensive" : "basic";
+const levelOf = R => /resid|home|house/i.test([R.service, R.title, state.jobs?.find(j => j.id === R.jobId)?.service].join(" ")) ? "residential" : /comprehensive|complete/i.test(SG.scopeOf(R.scope)?.title || "") ? "comprehensive" : "basic";
 function blds(R) {
   if (!Array.isArray(R.buildings) || !R.buildings.length) R.buildings = [{ id: uid(), name: "", scope: levelOf(R), condition: R.summary || "", sections: Array.isArray(R.sections) ? R.sections : null, coverPhotoId: "" }];
   return R.buildings;
@@ -941,10 +941,10 @@ function syncSections(R) { // the online report + old code read R.sections: keep
   if (!Array.isArray(R.buildings)) return; const many = R.buildings.length > 1;
   R.sections = many ? R.buildings.flatMap(b => (b.sections || []).filter(s => s.type !== "closing").map(s => ({ ...s, title: b.name ? `${b.name} — ${s.title}` : s.title }))) : R.buildings[0].sections;
 }
-const KIND_OPTS = [["closeup", "Close-ups (zoom boxes)"], ["elements", "Elements (circles)"], ["gutters", "Gutters (circles)"], ["anomalies", "Anomalies (circles)"], ["", "Other (circles)"]];
+const KIND_OPTS = [["closeup", "Close-ups (zoom boxes)"], ["elements", "Elements (circles)"], ["gutters", "Gutters (circles)"], ["anomalies", "Anomalies (circles)"], ["metals", "Roof metals (10 per page)"], ["", "Other (circles)"]];
 const kindOfName = n => /close|row|surface|detail|sequence/i.test(n) ? "closeup" : /gutter|downspout/i.test(n) ? "gutters" : /anomal|damage|issue|defect|concern/i.test(n) ? "anomalies" : "elements";
 const sameOverview = (n) => /overview/i.test(n);
-const ADD_KINDS = [["closeup", "Close-ups", "Overview with nested zoom boxes + 4 close-ups (Roof surface - Detail 1–4)"], ["elements", "Elements", "Overview with numbered circles: pipe jacks, vents, valleys…"], ["gutters", "Gutters", "Overview with numbered circles on gutters and downspouts"], ["anomalies", "Anomalies", "Overview with numbered circles on damage — 1 photo shows large"],
+const ADD_KINDS = [["slope", "Slope (residential)", "Slope photo + top view with the slope highlighted in yellow"], ["hits", "Test area (residential)", "Test-square photo: circle each spot, close-up tiles are made for you"], ["metals", "Roof metals", "Overview with numbered circles + up to 10 labeled photos"], ["side_res", "Side views (house)", "Front, right, rear, left faces and corners"],["closeup", "Close-ups", "Overview with nested zoom boxes + 4 close-ups (Roof surface - Detail 1–4)"], ["elements", "Elements", "Overview with numbered circles: pipe jacks, vents, valleys…"], ["gutters", "Gutters", "Overview with numbered circles on gutters and downspouts"], ["anomalies", "Anomalies", "Overview with numbered circles on damage — 1 photo shows large"],
   ["top", "Top view", "One large overhead photo with a north arrow"], ["side", "Side views", "8 labeled face and corner photos"], ["photos", "Photo page", "1, 2, 4, 6 or 8 labeled photos per page"], ["closing", "Disclaimer & photo link", "Inspection disclosure, thank-you and QR code"],
   ["cleaning", "Simulated cleaning preview", "Original vs. cleaned visualization"], ["thermal", "Illustrative thermal preview", "Original vs. false-color image"], ["compare", "Before / after", "Any two photos side by side"], ["recs", "Recommendations & options", "Maintenance options with price ranges"], ["text", "Text page", "Notes or explanation"]];
 const groupsOf = B => [...new Set((B.sections || []).map(s => s.group).filter(Boolean))];
@@ -963,8 +963,8 @@ function tabPages(box) {
   box.innerHTML = `${bldBar(all, B)}<div class="pages-ed"><aside class="card"><div class="card-h"><h3>Pages</h3><div class="row" style="gap:6px"><button class="btn sm" id="qBuild" title="Rebuild the pages from your photo categories">${ico("img")} Build</button><button class="btn sm pri" id="secAdd">${ico("plus")} Add</button></div></div>
     <div class="seclist"><button class="secitem ${ctx.secSel === "_cover" ? "on" : ""}" data-sec="_cover"><span class="pg">1</span><span class="grow"><b>Overview</b><small>Cover photo, contents & summary</small></span></button>
     ${secs.map((s, i) => { const n = SG.sectionPages(s), a = page; page += n; const gh = s.group && s.group !== lastG ? `<div class="secgrp">${esc(s.group)}</div>` : ""; lastG = s.group || null;
-      const todo = s.type === "annotated" ? (s.markers || []).filter(m => m.photoId && m.x == null).length + (s.mainId ? 0 : 1) : s.type === "top" ? (s.photoId ? 0 : 1) : 0;
-      return `${gh}<button class="secitem ${s.id === ctx.secSel ? "on" : ""} ${s.group ? "ingrp" : ""}" data-sec="${esc(s.id)}"><span class="pg">${n > 1 ? `${a}-${a + n - 1}` : a}</span><span class="grow"><b>${esc(s.group && s.title.startsWith(s.group + " - ") ? s.title.slice(s.group.length + 3) : s.title || "Untitled")}</b><small>${todo ? `<span class="todo">${todo} to place</span>` : esc(SG.SECTION_TYPES[s.type]?.t || "")}</small></span><span class="mv"><span data-mv="-1" title="Move up">▲</span><span data-mv="1" title="Move down">▼</span></span></button>`; }).join("")}
+      const todo = s.type === "annotated" ? (s.markers || []).filter(m => m.photoId && m.x == null).length + (s.mainId ? 0 : 1) : s.type === "top" ? (s.photoId ? 0 : 1) : s.type === "slope" ? (s.photoId && s.topId ? 0 : 1) + ((s.polys || []).some(p => p.length > 2) ? 0 : 1) : s.type === "hits" ? (s.photoId ? 0 : 1) + ((s.hits || []).length ? 0 : 1) : 0;
+      return `${gh}<button class="secitem ${s.id === ctx.secSel ? "on" : ""} ${s.group ? "ingrp" : ""}" data-sec="${esc(s.id)}"><span class="pg">${n > 1 ? `${a}-${a + n - 1}` : a}</span><span class="grow"><b>${esc(s.group && s.title.startsWith(s.group + " - ") ? s.title.slice(s.group.length + 3) : s.title || "Untitled")}</b><small>${todo ? `<span class="todo">${s.type === "slope" ? "highlight to draw" : s.type === "hits" ? "circles to add" : todo + " to place"}</span>` : esc(SG.SECTION_TYPES[s.type]?.t || "")}</small></span><span class="mv"><span data-mv="-1" title="Move up">▲</span><span data-mv="1" title="Move down">▼</span></span></button>`; }).join("")}
     ${(R.findings || []).length ? `<div class="secitem fixed"><span class="pg">${page}</span><span class="grow"><b>Findings</b><small>From the Findings tab (optional in the PDF)</small></span></div>` : ""}</div>
     <div class="card-b" style="border-top:1px solid var(--line)"><button class="btn sm pri" id="pdfQuick" style="width:100%">${ico("dl")} Make the PDF</button></div></aside>
     <section class="card card-b" id="secEd"></section></div>`;
@@ -991,7 +991,7 @@ function tabPages(box) {
 function bldBar(all, B) {
   return `<section class="card card-b bldbar"><div class="row" style="gap:8px;margin-bottom:${all.length > 1 || B.name ? 12 : 0}px"><span class="sub" style="font-weight:700">Building</span>${all.map(b => `<button class="chip ${b === B ? "on" : ""}" data-bld="${esc(b.id)}">${esc(b.name || "Unnamed")}</button>`).join("")}<button class="chip" id="bldAdd">+ Add building</button><span class="spacer"></span>${all.length > 1 ? `<button class="btn sm ghost" id="bldDel">Remove this building</button>` : ""}</div>
     <div class="grid3"><label class="f">Building name <small>(shown on the cover)</small><input data-b="name" value="${esc(B.name || "")}" placeholder="e.g. Main Building"></label>
-    <label class="f">Inspection level<select data-b="scope"><option value="basic" ${B.scope !== "comprehensive" ? "selected" : ""}>Basic inspection</option><option value="comprehensive" ${B.scope === "comprehensive" ? "selected" : ""}>Comprehensive inspection</option></select></label>
+    <label class="f">Inspection level<select data-b="scope"><option value="basic" ${B.scope !== "comprehensive" ? "selected" : ""}>Basic inspection</option><option value="comprehensive" ${B.scope === "comprehensive" ? "selected" : ""}>Comprehensive inspection</option><option value="residential" ${B.scope === "residential" ? "selected" : ""}>Residential inspection</option></select></label>
     <label class="f">City shown on the last page<input data-b="location" value="${esc(B.location || "")}" placeholder="${esc(SG.locFrom(String(ctx.R.site || "").split("\n").filter(Boolean)) || "Waterloo, Iowa")}"></label></div></section>`;
 }
 function bldInput(e, commit) {
@@ -1014,6 +1014,7 @@ function drawCoverEditor() {
     <div class="row" style="align-items:flex-start;gap:14px;margin-bottom:14px">${slot(cover?.id, `id="cvPick"`, "Cover photo")}<p class="mini" style="flex:1;margin:0">The big photo on page 1. ${B.coverPhotoId ? "" : R.coverPhotoId ? "Using the report’s cover photo — pick one to use a different photo for this building." : ""}</p></div>
     <label class="f">Roof condition<textarea data-c="condition" rows="3" placeholder="The roof appears aged and visibly weathered, with…">${esc(B.condition || "")}</textarea></label>
     <div class="obs"><span class="sub" style="font-weight:700;margin-right:4px">Tick what you see, then</span><button class="btn sm" id="obsWrite">Write it for me</button>${SG.OBS.map(o => `<label class="obsc ${obs.has(o) ? "on" : ""}"><input type="checkbox" data-obs="${esc(o)}" ${obs.has(o) ? "checked" : ""}>${esc(o)}</label>`).join("")}</div>
+    ${T.recH ? `<label class="f" style="margin-top:14px">${esc(T.recH)} <small>(leave empty for the standard wording)</small><textarea data-c="rec" rows="3" placeholder="${esc(T.rec)}">${esc(B.rec || "")}</textarea></label>` : ""}
     <label class="f" style="margin-top:14px">${esc(T.covH)} <small>(written for you from the pages you have — edit to override)</small><textarea data-c="coverage" rows="3" placeholder="${esc(cov)}">${esc(B.coverage || "")}</textarea></label>
     <p class="mini">Leave it empty to use: “${esc(cov)}”</p>`;
   ed.oninput = e => { const t = e.target; if (t.dataset.c) { B[t.dataset.c] = t.value; change(); } };
@@ -1027,13 +1028,14 @@ function drawCoverEditor() {
 function quickBuild(box) {
   const R = ctx.R, B = curB(), nodes = allNodes(), tops = childrenOf("", nodes), photosIn = n => ctx.photos.filter(p => !p.hidden && under(p.category, n)), direct = n => ctx.photos.filter(p => !p.hidden && p.category === n);
   const guess = tops.find(t => B.name && t.toLowerCase() === B.name.toLowerCase()) || tops.find(t => !sameOverview(t)) || tops[0] || "";
-  const m = modal({ title: "Build pages from photo categories", wide: true, body: `<div class="grid3"><label class="f">Photos for this building<select id="qbTop">${tops.map(t => `<option value="${esc(t)}" ${t === guess ? "selected" : ""}>${esc(t)} (${photosIn(t).length})</option>`).join("")}</select></label>
-    <label class="f">Building name<input id="qbName" value="${esc(B.name || guess)}"></label><label class="f">Inspection level<select id="qbLvl"><option value="basic">Basic</option><option value="comprehensive" ${B.scope === "comprehensive" ? "selected" : ""}>Comprehensive</option></select></label></div>
+  const m = modal({ title: "Build pages from photo categories", wide: true, body: `<div class="grid3"><label class="f">Photos for this building<select id="qbTop"><option value="">All photos (whole house)</option>${tops.map(t => `<option value="${esc(t)}" ${t === guess ? "selected" : ""}>${esc(t)} (${photosIn(t).length})</option>`).join("")}</select></label>
+    <label class="f">Building name<input id="qbName" value="${esc(B.name || guess)}"></label><label class="f">Inspection level<select id="qbLvl"><option value="basic">Basic</option><option value="comprehensive" ${B.scope === "comprehensive" ? "selected" : ""}>Comprehensive</option><option value="residential" ${B.scope === "residential" ? "selected" : ""}>Residential</option></select></label></div>
     <div id="qbPlan" style="margin-top:12px"></div>`,
     foot: `<span class="sub" id="qbCount" style="margin-right:auto"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="qbGo">Build pages</button>`,
     onMount: (ov, close) => {
       let plan = [];
       const draw = () => {
+        if ($("#qbLvl", ov).value === "residential") return drawRes();
         const top = $("#qbTop", ov).value, secsN = childrenOf(top, nodes).filter(n => !sameOverview(lastSeg(n)));
         const globalOv = tops.find(t => sameOverview(t)), ovIn = n => { const o = childrenOf(n, nodes).find(c => sameOverview(lastSeg(c))); return o ? photosIn(o)[0] : null; };
         const topPhoto = (ovIn(top) || (globalOv && photosIn(globalOv)[0]) || photosIn(top)[0]);
@@ -1050,20 +1052,40 @@ function quickBuild(box) {
           <p class="mini">“Row …” folders start unticked. Each roof section uses its “Overview” folder photo as the overview (or the building’s top view) — you can change any page after.</p>`;
         $("#qbCount", ov).textContent = `${plan.filter(p => p.on).length} pages`;
       };
-      draw(); $("#qbTop", ov).onchange = () => { $("#qbName", ov).value = $("#qbTop", ov).value; draw(); };
+      const drawRes = () => {
+        const top = $("#qbTop", ov).value, cands = top ? childrenOf(top, nodes) : tops, pics = n => photosIn(n);
+        const ovC = cands.find(c => sameOverview(lastSeg(c)) || /top/i.test(lastSeg(c))), topPhoto = ovC ? pics(ovC)[0] : pics(top || cands[0] || "")[0];
+        const sideC = cands.find(c => /side|elevation|face|corner/i.test(lastSeg(c)) && !/slope/i.test(lastSeg(c)));
+        plan = [{ k: "top", on: true, label: "Top view", photo: topPhoto }, { k: "side_res", on: true, label: `Side views${sideC ? ` · from “${lastSeg(sideC)}”` : " (pick the 8 photos after)"}`, photos: sideC ? pics(sideC).slice(0, 8) : null, side: true }];
+        cands.filter(c => /slope/i.test(lastSeg(c))).sort((a, b) => SG.SLOPES.findIndex(x => lastSeg(a).toLowerCase().startsWith(x.split(" ")[0].toLowerCase())) - SG.SLOPES.findIndex(x => lastSeg(b).toLowerCase().startsWith(x.split(" ")[0].toLowerCase()))).forEach(c => {
+          const g = lastSeg(c), ps = pics(c), test = childrenOf(c, nodes).find(x => /test|square|sq\b|hit/i.test(lastSeg(x))), tp = test ? pics(test)[0] : ps[1] || ps[0];
+          plan.push({ k: "slope", on: true, group: g, label: `${g} · slope photo + highlighted top view`, photo: ps[0], top: topPhoto });
+          plan.push({ k: "hits", on: true, group: g, label: `${g} · test area${test ? ` (from “${lastSeg(test)}”)` : ""}`, photo: tp }); });
+        const met = cands.find(c => /metal|vent|penetration|flashing/i.test(lastSeg(c)));
+        if (met) plan.push({ k: "metals", on: true, group: "", label: `Roof metals · ${pics(met).length} photos`, photos: pics(met), overview: topPhoto, take: pics(met).length, kind: "metals" });
+        plan.push({ k: "closing", on: true, label: "Disclaimer and Photo Link (QR code)" });
+        $("#qbPlan", ov).innerHTML = `<div class="qbl">${plan.map((p, i) => `<label class="qbrow"><input type="checkbox" data-qi="${i}" ${p.on ? "checked" : ""}><span class="grow"><b>${esc(p.label)}</b><small>${p.k === "slope" ? "You draw the yellow highlight on the top view after" : p.k === "hits" ? "You click each spot; the close-up tiles are made for you" : p.k === "metals" ? "You click each item on the overview" : ""}</small></span></label>`).join("")}</div>
+          <p class="mini">Name the photo folders “Front Slope”, “Right Slope”, “Rear Slope”, “Left Slope” and “Roof Metals” (optionally a “Test Square” folder inside each slope, and “Overviews” / “Side Views”) and it finds everything for you.</p>`;
+        $("#qbCount", ov).textContent = `${plan.filter(p => p.on).length} pages`;
+      };
+      draw(); $("#qbTop", ov).onchange = () => { $("#qbName", ov).value = $("#qbTop", ov).value || $("#qbName", ov).value; draw(); }; $("#qbLvl", ov).onchange = draw;
       ov.addEventListener("change", e => { const i = e.target.dataset.qi, k = e.target.dataset.qk, t = e.target.dataset.qt; if (i != null) plan[+i].on = e.target.checked; if (k != null) plan[+k].kind = e.target.value; if (t != null) plan[+t].take = Math.max(1, +e.target.value || 4); $("#qbCount", ov).textContent = `${plan.filter(p => p.on).length} pages`; });
       $("#qbGo", ov).onclick = async () => {
         if ((B.sections || []).length && !await confirmBox("Replace this building’s pages?", "The pages you already made for this building are replaced. Photos aren’t touched.", "Replace")) return;
         const out = [];
         plan.filter(p => p.on).forEach(p => {
           if (p.k === "top") { const s = SG.newSection("top"); s.photoId = p.photo?.id || ""; out.push(s); }
+          else if (p.k === "side_res") { const s = SG.newSection("side_res"); (p.photos || []).forEach((ph, i) => { if (s.items[i]) s.items[i].photoId = ph.id; }); out.push(s); }
+          else if (p.k === "slope") { const s = SG.newSection("slope", p.group); s.photoId = p.photo?.id || ""; s.topId = p.top?.id || ""; out.push(s); }
+          else if (p.k === "hits") { const s = SG.newSection("hits", p.group); s.photoId = p.photo?.id || ""; out.push(s); }
           else if (p.k === "side") out.push(SG.newSection("side"));
           else if (p.k === "closing") out.push(SG.newSection("closing"));
           else { const list = p.photos.slice(0, p.kind === "closeup" ? p.take : p.photos.length);
-            for (let k = 0; k < list.length; k += 4) { const s = SG.newSection(p.kind, p.group); s.mainId = p.overview?.id || ""; if (k) s.title += ""; s.markers = list.slice(k, k + 4).map((ph, j) => ({ id: uid(), photoId: ph.id, label: p.kind === "closeup" ? `Roof surface - Detail ${j + 1}` : (ph.caption || ""), x: null, y: null })); out.push(s); } }
+            const per = p.kind === "metals" ? 10 : 4;
+            for (let k = 0; k < list.length; k += per) { const s = SG.newSection(p.kind, p.group); s.mainId = p.overview?.id || ""; if (k) s.title += ""; s.markers = list.slice(k, k + per).map((ph, j) => ({ id: uid(), photoId: ph.id, label: p.kind === "closeup" ? `Roof surface - Detail ${j + 1}` : (ph.caption || ""), x: null, y: null })); out.push(s); } }
         });
         B.sections = out; B.name = $("#qbName", ov).value.trim(); B.scope = $("#qbLvl", ov).value; ctx.secSel = out.find(s => s.type === "annotated")?.id || out[0]?.id; change(); close(); tabPages(box);
-        toast(`${out.length} pages built — now click each overview photo to place the circles and boxes`);
+        if (B.scope === "residential" && R.coverPhotoId == null) {} toast(`${out.length} pages built — now ${B.scope === "residential" ? "highlight each slope, circle the test areas and place the roof-metal circles" : "click each overview photo to place the circles and boxes"}`);
       };
     } });
 }
@@ -1071,12 +1093,28 @@ function quickBuild(box) {
 function drawSecEditor() {
   const ed = $("#secEd"); if (!ed) return; const R = ctx.R, B = curB(), s = (B.sections || []).find(x => x.id === ctx.secSel);
   if (!s) { ed.innerHTML = SG.scopeOf(R.scope)?.report === false ? `<div class="empty"><b>Photo delivery — no report pages needed</b>${esc(SG.scopeOf(R.scope).title)} delivers organized photos. Sort them into categories on the Photos tab; clients see every photo and can download them all. Add pages here only if you want a PDF too.</div>` : `<div class="empty"><b>No pages yet</b>Click <b>Build</b> to make them from your photo categories, or <b>Add</b> one at a time.</div>`; return; }
-  const head = `<div class="row" style="margin-bottom:14px;align-items:flex-end"><label class="f" style="flex:1">Page title<input data-s="title" value="${esc(s.title || "")}"></label>${s.type === "annotated" ? `<label class="f" style="width:200px">Roof section<input data-s="group" list="grpL" value="${esc(s.group || "")}" placeholder="e.g. North East Roof"><datalist id="grpL">${groupsOf(B).map(g => `<option value="${esc(g)}">`).join("")}</datalist></label>` : ""}<button class="btn sm danger" id="secDel">Delete page</button></div>`;
+  const head = `<div class="row" style="margin-bottom:14px;align-items:flex-end"><label class="f" style="flex:1">Page title<input data-s="title" value="${esc(s.title || "")}"></label>${["annotated", "slope", "hits"].includes(s.type) ? `<label class="f" style="width:200px">Roof section<input data-s="group" list="grpL" value="${esc(s.group || "")}" placeholder="e.g. North East Roof"><datalist id="grpL">${groupsOf(B).map(g => `<option value="${esc(g)}">`).join("")}</datalist></label>` : ""}<button class="btn sm danger" id="secDel">Delete page</button></div>`;
   const redraw = () => tabPages($("#tab"));
   const save = () => { change(); };
   if (s.type === "top") {
     const p = ctx.photos.find(x => x.id === s.photoId);
     ed.innerHTML = head + `<div class="row" style="margin-bottom:10px"><button class="btn ${p ? "" : "pri"}" id="tPick">${ico("img")} ${p ? "Change photo" : "Choose the top-view photo"}</button>${northCtl(s)}</div>${p ? `<div class="anno" style="cursor:default"><img src="${esc(p.webUrl)}" alt="" draggable="false">${s.north?.show !== false ? `<span class="north" style="transform:rotate(${+s.north?.angle || 0}deg)"><b>N</b></span>` : ""}</div>` : ""}`;
+  }
+  if (s.type === "slope") {
+    const ph = ctx.photos.find(x => x.id === s.photoId), top = ctx.photos.find(x => x.id === s.topId), polys = s.polys || (s.polys = []), cur = ctx.polyOpen && polys[polys.length - 1];
+    ed.innerHTML = head + `<div class="grid2" style="margin-bottom:12px"><div><div class="sub" style="font-weight:700;margin-bottom:6px">Slope photo <small>(top of the page)</small></div>${slot(s.photoId, `id="slPick"`, "Slope photo")}</div>
+      <div><div class="sub" style="font-weight:700;margin-bottom:6px">Top view <small>(the slope gets highlighted on it)</small></div>${slot(s.topId, `id="slTop"`, "Top-view photo")}${!top && ctx.lastTop ? `<button class="btn sm" id="slTopLast" style="margin-top:6px">Use the same top view as the last slope</button>` : ""}</div></div>
+      ${top ? `<div class="placebar ${cur ? "on" : ""}">${cur ? `<b>Click around the ${esc(s.group || "slope")} on the photo</b> — ${cur.length} point${cur.length === 1 ? "" : "s"}. Click <b>Done</b> when the shape is closed.` : polys.length ? `${polys.length} highlighted area${polys.length > 1 ? "s" : ""} · add another for slopes split by a dormer or gable` : "Click <b>Highlight the slope</b>, then click its corners on the photo"}</div>
+        <div class="anno" id="slAnno" style="cursor:${cur ? "crosshair" : "default"}"><img src="${esc(top.webUrl)}" alt="" draggable="false"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" class="polysvg">${polys.map((pg, i) => `<polygon points="${pg.map(q => `${q.x * 1000},${q.y * 1000}`).join(" ")}" class="${cur && i === polys.length - 1 ? "open" : ""}"/>`).join("")}${cur ? cur.map(q => `<circle cx="${q.x * 1000}" cy="${q.y * 1000}" r="7"/>`).join("") : ""}</svg></div>
+        <div class="row" style="margin-top:10px">${cur ? `<button class="btn pri" id="pgDone">Done</button><button class="btn" id="pgUndo">Undo point</button><button class="btn ghost" id="pgCancel">Cancel shape</button>` : `<button class="btn pri" id="pgNew">${polys.length ? "Highlight another area" : "Highlight the slope"}</button>${polys.length ? `<button class="btn" id="pgPop">Remove last area</button>` : ""}`}<span class="spacer"></span><label class="chk"><input type="checkbox" id="nShow2" ${s.north?.show ? "checked" : ""}> North arrow</label></div>` : ""}`;
+  }
+  if (s.type === "hits") {
+    const ph = ctx.photos.find(x => x.id === s.photoId), hs = s.hits || (s.hits = []);
+    ed.innerHTML = head + `<div class="row" style="margin-bottom:10px;align-items:flex-end;gap:12px"><div>${slot(s.photoId, `id="hPick"`, "Test-area photo")}</div><label class="f" style="flex:1">Caption above the photo<input data-s="caption" value="${esc(s.caption || "")}" placeholder="This image makes up less than 1 SQ"></label></div>
+      ${ph ? `<div class="placebar">Click each spot to circle it (${hs.length} circled${hs.length > 10 ? " — the first 10 become close-up tiles" : ""}). Drag a circle to move it · double-click to remove it.</div>
+        <div class="anno" id="hAnno"><img src="${esc(ph.webUrl)}" alt="" draggable="false">${hs.map((h, i) => `<span class="hc" data-h="${i}" style="left:${h.x * 100}%;top:${h.y * 100}%;width:${(s.r || .018) * 200}%;"></span>`).join("")}</div>
+        <div class="row" style="margin-top:10px;gap:16px"><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px">Circle size <input type="range" id="hR" min="0.008" max="0.05" step="0.001" value="${s.r || .018}"></label><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px">Close-up zoom <input type="range" id="hZ" min="1.6" max="5" step="0.1" value="${s.zoom || 2.6}"></label>${hs.length ? `<button class="btn sm ghost" id="hClr">Clear all circles</button>` : ""}</div>
+        <div class="htiles" id="hTiles">${hs.slice(0, 10).map(() => `<span class="ht"></span>`).join("")}</div>` : `<div class="empty" style="padding:30px"><b>Pick the test-area photo</b>The close shot of about one square of shingles.</div>`}`;
   }
   if (s.type === "closing") {
     const T = SG.RTEXT[B.scope] || SG.RTEXT.basic, C = s.closing || (s.closing = {});
@@ -1124,6 +1162,44 @@ function drawSecEditor() {
   if (s.type === "text") ed.innerHTML = head + `<label class="f">Text<textarea data-s="body" rows="14">${esc(s.body || "")}</textarea></label>`;
 
   const pick1 = async (cur, title) => (await pickPhotos({ title, multi: false, selected: cur ? [cur] : [] }))?.[0];
+  if (s.type === "slope" || s.type === "hits") { const sm = $(`.secitem[data-sec="${s.id}"] small`), left = s.type === "slope" ? !(s.photoId && s.topId && (s.polys || []).some(p => p.length > 2)) : !(s.photoId && (s.hits || []).length); if (sm) sm.innerHTML = left ? `<span class="todo">${s.type === "slope" ? "highlight to draw" : "circles to add"}</span>` : esc(SG.SECTION_TYPES[s.type].t); }
+  if (s.type === "slope" || s.type === "hits") { ed.oninput = e => { const t = e.target; if (t.dataset.s) { s[t.dataset.s] = t.value; save(); if (t.dataset.s === "title") { const b = $(`.secitem[data-sec="${s.id}"] b`); if (b) b.textContent = t.value || "Untitled"; } } }; ed.onchange = e => { if (e.target.dataset.s === "group") tabPages($("#tab")); }; ed.onclick = async e => { if (e.target.closest("#secDel")) { if (await confirmBox("Delete this page?", s.title || "", "Delete", true)) { B.sections = B.sections.filter(x => x !== s); change(); tabPages($("#tab")); } } };
+  if (s.type === "slope") {
+    const an = $("#slAnno");
+    ed.addEventListener("click", async e => {
+      if (e.target.closest("#slPick")) { const id = await pick1(s.photoId, "Slope photo"); if (id) { s.photoId = id; save(); redraw(); } }
+      if (e.target.closest("#slTop")) { const id = await pick1(s.topId, "Top-view photo"); if (id) { s.topId = id; ctx.lastTop = id; save(); redraw(); } }
+      if (e.target.closest("#slTopLast")) { s.topId = ctx.lastTop; save(); redraw(); }
+      if (e.target.closest("#pgNew")) { s.polys.push([]); ctx.polyOpen = true; save(); drawSecEditor(); }
+      if (e.target.closest("#pgDone")) { const c = s.polys[s.polys.length - 1]; if (c.length < 3) return toast("Click at least 3 corners"); ctx.polyOpen = false; save(); drawSecEditor(); }
+      if (e.target.closest("#pgUndo")) { s.polys[s.polys.length - 1].pop(); save(); drawSecEditor(); }
+      if (e.target.closest("#pgCancel")) { s.polys.pop(); ctx.polyOpen = false; save(); drawSecEditor(); }
+      if (e.target.closest("#pgPop")) { s.polys.pop(); save(); drawSecEditor(); }
+    });
+    ed.addEventListener("change", e => { if (e.target.id === "nShow2") { s.north = { ...(s.north || {}), show: e.target.checked }; save(); } });
+    if (an) an.addEventListener("click", e => { if (!ctx.polyOpen) return; const r = an.querySelector("img").getBoundingClientRect(); s.polys[s.polys.length - 1].push({ x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) }); save(); drawSecEditor(); });
+    return;
+  }
+  if (s.type === "hits") {
+    const an = $("#hAnno");
+    ed.addEventListener("click", async e => {
+      if (e.target.closest("#hPick")) { const id = await pick1(s.photoId, "Test-area photo"); if (id) { s.photoId = id; save(); redraw(); } }
+      if (e.target.closest("#hClr")) { if (await confirmBox("Clear every circle?", "", "Clear")) { s.hits = []; save(); drawSecEditor(); } }
+    });
+    ed.addEventListener("input", e => { if (e.target.id === "hR") { s.r = +e.target.value; $$(".hc", ed).forEach(c => c.style.width = s.r * 200 + "%"); save(); drawTiles(); } if (e.target.id === "hZ") { s.zoom = +e.target.value; save(); drawTiles(); } });
+    const drawTiles = async () => { const box = $("#hTiles"), p = ctx.photos.find(x => x.id === s.photoId); if (!box || !p) return; const hs = s.hits.slice(0, 10), my = (ctx.tileRun = (ctx.tileRun || 0) + 1);
+      for (let i = 0; i < hs.length; i++) { try { const c = await SG.cropData(p.webUrl, hs[i].x, hs[i].y, (s.r || .018) * 2 * (s.zoom || 2.6), 200); if (ctx.tileRun !== my) return; const el = box.children[i]; if (el) el.innerHTML = `<img src="${c.data}" alt=""><i style="left:${c.ox * 100}%;top:${c.oy * 100}%;width:${100 / (s.zoom || 2.6)}%"></i>`; } catch (er) { break; } } };
+    if (!an) return; drawTiles();
+    const img = an.querySelector("img"), pos = e => { const r = img.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
+    let drag = null, clickT = null;
+    an.addEventListener("pointerdown", e => { const c = e.target.closest(".hc"); if (!c) return; e.preventDefault(); drag = { el: c, i: +c.dataset.h, moved: false }; c.setPointerCapture(e.pointerId); });
+    an.addEventListener("pointermove", e => { if (!drag) return; drag.moved = true; const p = pos(e), h = s.hits[drag.i]; h.x = +p.x.toFixed(4); h.y = +p.y.toFixed(4); drag.el.style.left = h.x * 100 + "%"; drag.el.style.top = h.y * 100 + "%"; });
+    an.addEventListener("pointerup", () => { if (drag?.moved) { save(); drawTiles(); } drag = null; });
+    an.addEventListener("dblclick", e => { const c = e.target.closest(".hc"); if (!c) return; clearTimeout(clickT); s.hits.splice(+c.dataset.h, 1); save(); drawSecEditor(); });
+    img.addEventListener("click", e => { const p = pos(e); clearTimeout(clickT); clickT = setTimeout(() => { s.hits.push({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) }); save(); drawSecEditor(); }, 220); });
+    return;
+  }
+  }
   ed.oninput = e => {
     const t = e.target;
     if (t.dataset.s) { const old = s[t.dataset.s]; s[t.dataset.s] = t.value; if (t.dataset.s === "group" && s.type === "annotated" && SG.KIND_T[s.kind] && (!s.title || s.title === `${old ? old + " - " : "Roof "}${SG.KIND_T[s.kind]}` || s.title === `${old} - ${SG.KIND_T[s.kind]}`)) { s.title = t.value ? `${t.value} - ${SG.KIND_T[s.kind]}` : `Roof ${SG.KIND_T[s.kind]}`; const ti = ed.querySelector('[data-s="title"]'); if (ti) ti.value = s.title; }
