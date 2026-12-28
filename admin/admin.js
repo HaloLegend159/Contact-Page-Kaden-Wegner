@@ -187,7 +187,7 @@ function renderSettings(el) {
     try { const r = state.reports.find(r => r.shared) || state.reports[0]; if (!r) { res.innerHTML = `<p class="note">Upload some photos to a report first, then test.</p>`; return; }
       const ps = await new Promise((ok, no) => { let un = null, d = false; un = fb.watch(`reports/${r.id}/photos`, (l, c) => { if (d || (c && !l.length)) return; d = true; setTimeout(() => un && un()); ok(l); }, no); });
       const p = ps.find(p => p.origUrl); if (!p) { res.innerHTML = `<p class="note">That report has no photos yet — upload some, then test.</p>`; return; }
-      let good = false; try { const x = await fetch(p.origUrl, { mode: "cors", credentials: "omit" }); good = x.ok; } catch (e) { good = false; }
+      let good = false; try { const x = await fetch(p.thumbUrl || p.origUrl, { mode: "cors", credentials: "omit", cache: "no-store" }); good = x.ok; } catch (e) { good = false; }
       res.innerHTML = good ? `<p class="note ok">✓ Downloads work — clients can bundle photos into ZIP files.</p>` : `<p class="note bad">✗ Your storage isn’t allowing ZIP downloads yet. Follow the steps below — it’s a one-time fix.</p>`;
       if (!good) $("#dlHow").open = true;
     } catch (e) { res.innerHTML = `<p class="note bad">Couldn’t run the test — check your connection.</p>`; }

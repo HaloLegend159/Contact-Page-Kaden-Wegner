@@ -182,7 +182,7 @@ function afterShell(el, id) {
     if (e.target.closest("#rShare")) { ctx.tab = "share"; history.replaceState(null, "", `${ctx.base}/share`); drawHeadBits(); drawTab(); return; }
     if (e.target.closest("#rView")) return window.open(reportLink(R.token), "_blank", "noopener");
     if (e.target.closest("#rPdf")) return pdfModal();
-    const mb = e.target.closest("#rMore"); if (mb) menu(mb, [{ label: "Duplicate details into a new report", fn: duplicateRep }, R.jobId && !ctx.embedded && state.jobs.some(j => j.id === R.jobId) ? { label: "Open the job", fn: () => { location.hash = "#/jobs/" + R.jobId; } } : null, "hr", { label: "Delete report…", danger: true, fn: deleteRep }].filter(Boolean));
+    const mb = e.target.closest("#rMore"); if (mb) menu(mb, [{ label: "Duplicate details into a new report", fn: duplicateRep }, R.jobId && !ctx.embedded && state.jobs.some(j => j.id === R.jobId) ? { label: "Open the job", fn: () => { location.hash = "#/jobs/" + R.jobId; } } : null, "hr", { label: "Delete the report (keep the photos)…", danger: true, fn: clearRep }, { label: "Delete the report and all photos…", danger: true, fn: deleteRep }].filter(Boolean));
   };
 }
 /* ---------- photos on their own (job → Photos tab): upload, sort and share without the report builder ---------- */
@@ -752,13 +752,13 @@ async function makePreview(rid, fileId, blob) {
   return { pages, count: doc.numPages };
 }
 async function previewFor(f, blob) {
-  const R = ctx.R; try { if (!blob) { const r = await fetch(f.url); if (!r.ok) throw 0; blob = await r.blob(); }
+  const R = ctx.R; try { if (!blob) { const r = await fetch(f.url, { mode: "cors", cache: "no-store" }); if (!r.ok) throw 0; blob = await r.blob(); }
     const pv = await makePreview(R.id, f.id, blob); R.previews = { ...(R.previews || {}), [f.id]: pv }; return true; }
   catch (e) { console.warn("preview", e); return false; }
 }
 /* a few photos get a tiny blurred copy for the locked page (never the real image) */
 async function blurSample(p) {
-  const r = await fetch(p.thumbUrl); if (!r.ok) throw 0; const bm = await createImageBitmap(await r.blob());
+  const r = await fetch(p.thumbUrl, { mode: "cors", cache: "no-store" }); if (!r.ok) throw 0; const bm = await createImageBitmap(await r.blob());
   const W = 36, H = Math.max(1, Math.round(W * bm.height / bm.width)), c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
   x.filter = "blur(1px)"; x.drawImage(bm, 0, 0, W, H);
   const path = `reports/${ctx.id}/blur/${p.id}.jpg`, url = await fb.upload(path, await canvasJpeg(c, .6), "image/jpeg");
@@ -878,7 +878,7 @@ function pdfModal() {
         made++;
       }
       $("#pTxt", ov).textContent = attach ? `Done — ${made} PDF${made > 1 ? "s" : ""} on the client page (Files & links)` : `Done — ${made} PDF${made > 1 ? "s" : ""} downloaded`; if (attach) toast("Report PDF added to the client page");
-    } catch (e) { console.error(e); $("#pTxt", ov).textContent = /img|fetch|Failed/i.test(e.message) ? "Couldn’t load the photos. Make sure the storage CORS setting (Settings → Client photo downloads) is on." : "Couldn’t build the PDF."; }
+    } catch (e) { console.error(e); $("#pTxt", ov).innerHTML = /photos-blocked|img|fetch|Failed/i.test(e.message) ? `<b style="color:#b42318">Your photo storage blocked the photos, so the PDF would come out blank.</b> Go to <a href="#/settings">Settings → Client photo downloads</a>, click <b>Test downloads</b> and follow the 2-minute fix — then make the PDF again.` : "Couldn’t build the PDF."; }
     $$(".modal-f .btn", ov).forEach(b => b.disabled = false); drawHeadBits();
   };
   $("#pGo", m.el).onclick = () => run(false); $("#pAttach", m.el).onclick = () => run(true);
@@ -890,8 +890,19 @@ async function duplicateRep() {
   const R = ctx.R, n = { ...clone(R), id: uid(), jobId: "", token: token(), number: `RPT-${new Date().getFullYear()}-${nextJobNo()}`, title: R.title + " (copy)", stage: 0, stageLog: { 0: today() }, shared: false, published: false, findings: (R.findings || []).map(f => ({ ...f, id: uid(), photoIds: [] })), sections: (R.sections || []).map(x => { const c = clone(x); c.id = uid(); if (c.items) c.items.forEach(i => i.photoId = ""); if (c.markers) c.markers.forEach(m => m.photoId = ""); c.mainId = ""; if (c.pairs) c.pairs.forEach(p => { p.a = ""; p.b = ""; }); return c; }), files: [], coverPhotoId: "", photoCount: 0, coverThumb: "", publishedAt: 0, deliveredDate: "", createdAt: Date.now(), updatedAt: Date.now() };
   await fb.put("reports/" + n.id, n); upsert("reports", n); go(repRoute(n)); toast("Copied — photos aren’t copied");
 }
+/* wipes the report itself — pages, buildings, findings, summary — but every photo (and its folders) stays */
+async function clearRep() {
+  const R = ctx.R, pdfs = (R.files || []).filter(f => f.type === "application/pdf" && (f.autoPdf || f.report));
+  const ok = await new Promise(res => { let done = false; const m = modal({ title: "Delete the report?", body: `<p style="margin:0 0 10px">Deletes the report pages, buildings, findings and summary text. <b>All ${ctx.photos.length} photos and their folders stay</b>, so you can build the report again.</p>${pdfs.length ? `<label class="chk"><input type="checkbox" id="crPdf"> Also delete the report PDF${pdfs.length > 1 ? "s" : ""} (${pdfs.length})</label>` : ""}`,
+    foot: `<button class="btn" data-close>Cancel</button><button class="btn danger" id="crGo">Delete the report</button>`, onMount: (ov, close) => { $("#crGo", ov).onclick = () => { done = true; const pdf = !!$("#crPdf", ov)?.checked; close(); res({ pdf }); }; } });
+    const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); if (!done) res(null); } }); obs.observe(document.body, { childList: true }); });
+  if (!ok) return;
+  if (ok.pdf) { for (const f of pdfs) { await fb.removeFile(f.path).catch(() => {}); (R.previews?.[f.id]?.pages || []).forEach(x => x.path && fb.removeFile(x.path).catch(() => {})); if (R.previews) delete R.previews[f.id]; } R.files = (R.files || []).filter(f => !pdfs.includes(f)); }
+  delete R.buildings; R.sections = null; R.findings = []; R.summary = ""; R.recommendations = ""; ctx.secSel = null; ctx.bSel = null;
+  change(); toast(`Report deleted — your ${ctx.photos.length} photos are still here`); drawTab();
+}
 async function deleteRep() {
-  const R = ctx.R; if (!await confirmBox("Delete this report?", `Deletes “${R.title}”, its ${ctx.photos.length} photos, files and client link. This can’t be undone.`, "Delete report", true)) return;
+  const R = ctx.R; if (!await confirmBox("Delete the report AND all its photos?", `Deletes “${R.title}”, all ${ctx.photos.length} photos, the files and the client link. This can’t be undone. To keep the photos, use “Delete the report (keep the photos)” instead.`, `Delete ${ctx.photos.length} photos too`, true)) return;
   toast("Deleting…"); saveRep.cancel(); publishSoon.cancel();
   try {
     await unpublishReport(R).catch(() => {});
@@ -1058,14 +1069,15 @@ function quickBuild(box) {
         const sideC = cands.find(c => /side|elevation|face|corner/i.test(lastSeg(c)) && !/slope/i.test(lastSeg(c)));
         plan = [{ k: "top", on: true, label: "Top view", photo: topPhoto }, { k: "side_res", on: true, label: `Side views${sideC ? ` · from “${lastSeg(sideC)}”` : " (pick the 8 photos after)"}`, photos: sideC ? pics(sideC).slice(0, 8) : null, side: true }];
         cands.filter(c => /slope/i.test(lastSeg(c))).sort((a, b) => SG.SLOPES.findIndex(x => lastSeg(a).toLowerCase().startsWith(x.split(" ")[0].toLowerCase())) - SG.SLOPES.findIndex(x => lastSeg(b).toLowerCase().startsWith(x.split(" ")[0].toLowerCase()))).forEach(c => {
-          const g = lastSeg(c), ps = pics(c), test = childrenOf(c, nodes).find(x => /test|square|sq\b|hit/i.test(lastSeg(x))), tp = test ? pics(test)[0] : ps[1] || ps[0];
+          const g = lastSeg(c), ps = direct(c).length ? direct(c) : pics(c), test = childrenOf(c, nodes).find(x => /test|square|sq\b|hit/i.test(lastSeg(x))), tp = test ? pics(test)[0] : ps[1] || ps[0];
+          const closeF = childrenOf(c, nodes).find(x => /close/i.test(lastSeg(x))), tiles = (closeF ? pics(closeF) : test ? pics(test).slice(1) : []).slice(0, 10);
           plan.push({ k: "slope", on: true, group: g, label: `${g} · slope photo + highlighted top view`, photo: ps[0], top: topPhoto });
-          plan.push({ k: "hits", on: true, group: g, label: `${g} · test area${test ? ` (from “${lastSeg(test)}”)` : ""}`, photo: tp }); });
+          plan.push({ k: "hits", on: true, group: g, label: `${g} · test area${test ? ` (from “${lastSeg(test)}”)` : ""}${tiles.length ? ` + ${tiles.length} close-ups` : ""}`, photo: tp, tiles }); });
         const met = cands.find(c => /metal|vent|penetration|flashing/i.test(lastSeg(c)));
         if (met) plan.push({ k: "metals", on: true, group: "", label: `Roof metals · ${pics(met).length} photos`, photos: pics(met), overview: topPhoto, take: pics(met).length, kind: "metals" });
         plan.push({ k: "closing", on: true, label: "Disclaimer and Photo Link (QR code)" });
-        $("#qbPlan", ov).innerHTML = `<div class="qbl">${plan.map((p, i) => `<label class="qbrow"><input type="checkbox" data-qi="${i}" ${p.on ? "checked" : ""}><span class="grow"><b>${esc(p.label)}</b><small>${p.k === "slope" ? "You draw the yellow highlight on the top view after" : p.k === "hits" ? "You click each spot; the close-up tiles are made for you" : p.k === "metals" ? "You click each item on the overview" : ""}</small></span></label>`).join("")}</div>
-          <p class="mini">Name the photo folders “Front Slope”, “Right Slope”, “Rear Slope”, “Left Slope” and “Roof Metals” (optionally a “Test Square” folder inside each slope, and “Overviews” / “Side Views”) and it finds everything for you.</p>`;
+        $("#qbPlan", ov).innerHTML = `<div class="qbl">${plan.map((p, i) => `<label class="qbrow"><input type="checkbox" data-qi="${i}" ${p.on ? "checked" : ""}><span class="grow"><b>${esc(p.label)}</b><small>${p.k === "slope" ? "You draw the yellow highlight on the top view after" : p.k === "hits" ? (p.tiles?.length ? `You circle the spots on the top photo; the ${p.tiles.length} close-up photos go underneath` : "You circle the spots; add close-up photos after (or tiles are cut from the circles)") : p.k === "metals" ? "You click each item on the overview" : ""}</small></span></label>`).join("")}</div>
+          <p class="mini">Name the photo folders “Front Slope”, “Right Slope”, “Rear Slope”, “Left Slope” and “Roof Metals” (inside each slope, optionally a “Test Square” folder and a “Close-ups” folder for the bottom photos, plus “Overviews” / “Side Views”) and it finds everything for you.</p>`;
         $("#qbCount", ov).textContent = `${plan.filter(p => p.on).length} pages`;
       };
       draw(); $("#qbTop", ov).onchange = () => { $("#qbName", ov).value = $("#qbTop", ov).value || $("#qbName", ov).value; draw(); }; $("#qbLvl", ov).onchange = draw;
@@ -1077,7 +1089,7 @@ function quickBuild(box) {
           if (p.k === "top") { const s = SG.newSection("top"); s.photoId = p.photo?.id || ""; out.push(s); }
           else if (p.k === "side_res") { const s = SG.newSection("side_res"); (p.photos || []).forEach((ph, i) => { if (s.items[i]) s.items[i].photoId = ph.id; }); out.push(s); }
           else if (p.k === "slope") { const s = SG.newSection("slope", p.group); s.photoId = p.photo?.id || ""; s.topId = p.top?.id || ""; out.push(s); }
-          else if (p.k === "hits") { const s = SG.newSection("hits", p.group); s.photoId = p.photo?.id || ""; out.push(s); }
+          else if (p.k === "hits") { const s = SG.newSection("hits", p.group); s.photoId = p.photo?.id || ""; s.tiles = (p.tiles || []).map(ph => ({ photoId: ph.id })); out.push(s); }
           else if (p.k === "side") out.push(SG.newSection("side"));
           else if (p.k === "closing") out.push(SG.newSection("closing"));
           else { const list = p.photos.slice(0, p.kind === "closeup" ? p.take : p.photos.length);
@@ -1104,7 +1116,7 @@ function drawSecEditor() {
     const ph = ctx.photos.find(x => x.id === s.photoId), top = ctx.photos.find(x => x.id === s.topId), polys = s.polys || (s.polys = []), cur = ctx.polyOpen && polys[polys.length - 1];
     ed.innerHTML = head + `<div class="grid2" style="margin-bottom:12px"><div><div class="sub" style="font-weight:700;margin-bottom:6px">Slope photo <small>(top of the page)</small></div>${slot(s.photoId, `id="slPick"`, "Slope photo")}</div>
       <div><div class="sub" style="font-weight:700;margin-bottom:6px">Top view <small>(the slope gets highlighted on it)</small></div>${slot(s.topId, `id="slTop"`, "Top-view photo")}${!top && ctx.lastTop ? `<button class="btn sm" id="slTopLast" style="margin-top:6px">Use the same top view as the last slope</button>` : ""}</div></div>
-      ${top ? `<div class="placebar ${cur ? "on" : ""}">${cur ? `<b>Click around the ${esc(s.group || "slope")} on the photo</b> — ${cur.length} point${cur.length === 1 ? "" : "s"}. Click <b>Done</b> when the shape is closed.` : polys.length ? `${polys.length} highlighted area${polys.length > 1 ? "s" : ""} · add another for slopes split by a dormer or gable` : "Click <b>Highlight the slope</b>, then click its corners on the photo"}</div>
+      ${top ? `<div class="placebar ${cur ? "on" : ""}">${cur ? `<b>Click each corner of the ${esc(s.group || "slope")} on the top view</b> — ${cur.length} corner${cur.length === 1 ? "" : "s"} so far. Click the first corner again (or <b>Done</b>) to finish.` : polys.length ? `${polys.length} highlighted area${polys.length > 1 ? "s" : ""} · add another for slopes split by a dormer or gable` : "Click <b>Highlight the slope</b>, then click its corners on the photo"}</div>
         <div class="anno" id="slAnno" style="cursor:${cur ? "crosshair" : "default"}"><img src="${esc(top.webUrl)}" alt="" draggable="false"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none" class="polysvg">${polys.map((pg, i) => `<polygon points="${pg.map(q => `${q.x * 1000},${q.y * 1000}`).join(" ")}" class="${cur && i === polys.length - 1 ? "open" : ""}"/>`).join("")}${cur ? cur.map(q => `<circle cx="${q.x * 1000}" cy="${q.y * 1000}" r="7"/>`).join("") : ""}</svg></div>
         <div class="row" style="margin-top:10px">${cur ? `<button class="btn pri" id="pgDone">Done</button><button class="btn" id="pgUndo">Undo point</button><button class="btn ghost" id="pgCancel">Cancel shape</button>` : `<button class="btn pri" id="pgNew">${polys.length ? "Highlight another area" : "Highlight the slope"}</button>${polys.length ? `<button class="btn" id="pgPop">Remove last area</button>` : ""}`}<span class="spacer"></span><label class="chk"><input type="checkbox" id="nShow2" ${s.north?.show ? "checked" : ""}> North arrow</label></div>` : ""}`;
   }
@@ -1114,7 +1126,12 @@ function drawSecEditor() {
       ${ph ? `<div class="placebar">Click each spot to circle it (${hs.length} circled${hs.length > 10 ? " — the first 10 become close-up tiles" : ""}). Drag a circle to move it · double-click to remove it.</div>
         <div class="anno" id="hAnno"><img src="${esc(ph.webUrl)}" alt="" draggable="false">${hs.map((h, i) => `<span class="hc" data-h="${i}" style="left:${h.x * 100}%;top:${h.y * 100}%;width:${(s.r || .018) * 200}%;"></span>`).join("")}</div>
         <div class="row" style="margin-top:10px;gap:16px"><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px">Circle size <input type="range" id="hR" min="0.008" max="0.05" step="0.001" value="${s.r || .018}"></label><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px">Close-up zoom <input type="range" id="hZ" min="1.6" max="5" step="0.1" value="${s.zoom || 2.6}"></label>${hs.length ? `<button class="btn sm ghost" id="hClr">Clear all circles</button>` : ""}</div>
-        <div class="htiles" id="hTiles">${hs.slice(0, 10).map(() => `<span class="ht"></span>`).join("")}</div>` : `<div class="empty" style="padding:30px"><b>Pick the test-area photo</b>The close shot of about one square of shingles.</div>`}`;
+        ${(s.tiles || []).length ? "" : `<div class="htiles" id="hTiles">${hs.slice(0, 10).map(() => `<span class="ht"></span>`).join("")}</div>`}` : `<div class="empty" style="padding:30px"><b>Pick the test-area photo</b>The close shot of about one square of shingles.</div>`}
+      <h3 style="margin:18px 0 6px">Close-up photos <small class="sub" style="font-weight:500">(the grid at the bottom of the page — usually 8)</small></h3>
+      ${(s.tiles || []).length ? `<div class="tslots">${s.tiles.map((t, i) => `<div class="tslot">${slot(t.photoId, `data-tpick="${i}"`, "Close-up")}<div class="row" style="gap:2px;justify-content:center"><button class="icon-btn" data-tmv="${i}:-1" aria-label="Move earlier">◀</button><button class="icon-btn" data-tmv="${i}:1" aria-label="Move later">▶</button><button class="icon-btn" data-tdel="${i}" aria-label="Remove">${ico("x")}</button></div></div>`).join("")}</div>
+        <label class="chk" style="margin-top:8px"><input type="checkbox" id="tCirc" ${s.tileCircle !== false ? "checked" : ""}> Draw a yellow circle in the middle of each close-up</label>` : `<p class="mini" style="margin:0 0 8px">None picked yet — until you add some, the tiles are cut from your circles on the top photo (shown above).</p>`}
+      <div class="row" style="margin-top:8px"><button class="btn ${(s.tiles || []).length ? "" : "pri"}" id="tAdd">${ico("plus")} ${(s.tiles || []).length ? "Add more close-ups" : "Choose the close-up photos"}</button>${(s.tiles || []).length ? `<button class="btn ghost" id="tClr">Use automatic tiles instead</button>` : ""}</div>
+      <p class="mini">Up to 10: 8 show 4 across, 9–10 show 5 across.</p>`;
   }
   if (s.type === "closing") {
     const T = SG.RTEXT[B.scope] || SG.RTEXT.basic, C = s.closing || (s.closing = {});
@@ -1177,15 +1194,23 @@ function drawSecEditor() {
       if (e.target.closest("#pgPop")) { s.polys.pop(); save(); drawSecEditor(); }
     });
     ed.addEventListener("change", e => { if (e.target.id === "nShow2") { s.north = { ...(s.north || {}), show: e.target.checked }; save(); } });
-    if (an) an.addEventListener("click", e => { if (!ctx.polyOpen) return; const r = an.querySelector("img").getBoundingClientRect(); s.polys[s.polys.length - 1].push({ x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) }); save(); drawSecEditor(); });
+    if (an) an.addEventListener("click", e => { if (!ctx.polyOpen) return; const r = an.querySelector("img").getBoundingClientRect(), c = s.polys[s.polys.length - 1], q = { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) };
+      if (c.length >= 3 && Math.hypot((q.x - c[0].x) * r.width, (q.y - c[0].y) * r.height) < 14) { ctx.polyOpen = false; save(); toast("Slope highlighted"); return drawSecEditor(); } // clicked the first corner = done
+      c.push(q); save(); drawSecEditor(); });
     return;
   }
   if (s.type === "hits") {
     const an = $("#hAnno");
     ed.addEventListener("click", async e => {
       if (e.target.closest("#hPick")) { const id = await pick1(s.photoId, "Test-area photo"); if (id) { s.photoId = id; save(); redraw(); } }
+      if (e.target.closest("#tAdd")) { const ids = await pickPhotos({ title: `Close-ups for ${s.title}`, selected: [] }); if (ids?.length) { s.tiles = [...(s.tiles || []), ...ids.map(id => ({ photoId: id }))].slice(0, 10); save(); drawSecEditor(); } }
+      const tp = e.target.closest("[data-tpick]"); if (tp) { const t = s.tiles[+tp.dataset.tpick]; const id = await pick1(t.photoId, "Close-up photo"); if (id) { t.photoId = id; save(); drawSecEditor(); } }
+      const tm = e.target.closest("[data-tmv]"); if (tm) { const [i, d] = tm.dataset.tmv.split(":").map(Number), j = i + d; if (j >= 0 && j < s.tiles.length) { [s.tiles[i], s.tiles[j]] = [s.tiles[j], s.tiles[i]]; save(); drawSecEditor(); } }
+      const td = e.target.closest("[data-tdel]"); if (td) { s.tiles.splice(+td.dataset.tdel, 1); save(); drawSecEditor(); }
+      if (e.target.closest("#tClr")) { s.tiles = []; save(); drawSecEditor(); }
       if (e.target.closest("#hClr")) { if (await confirmBox("Clear every circle?", "", "Clear")) { s.hits = []; save(); drawSecEditor(); } }
     });
+    ed.addEventListener("change", e => { if (e.target.id === "tCirc") { s.tileCircle = e.target.checked; save(); } });
     ed.addEventListener("input", e => { if (e.target.id === "hR") { s.r = +e.target.value; $$(".hc", ed).forEach(c => c.style.width = s.r * 200 + "%"); save(); drawTiles(); } if (e.target.id === "hZ") { s.zoom = +e.target.value; save(); drawTiles(); } });
     const drawTiles = async () => { const box = $("#hTiles"), p = ctx.photos.find(x => x.id === s.photoId); if (!box || !p) return; const hs = s.hits.slice(0, 10), my = (ctx.tileRun = (ctx.tileRun || 0) + 1);
       for (let i = 0; i < hs.length; i++) { try { const c = await SG.cropData(p.webUrl, hs[i].x, hs[i].y, (s.r || .018) * 2 * (s.zoom || 2.6), 200); if (ctx.tileRun !== my) return; const el = box.children[i]; if (el) el.innerHTML = `<img src="${c.data}" alt=""><i style="left:${c.ox * 100}%;top:${c.oy * 100}%;width:${100 / (s.zoom || 2.6)}%"></i>`; } catch (er) { break; } } };
