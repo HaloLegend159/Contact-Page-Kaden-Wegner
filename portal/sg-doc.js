@@ -251,7 +251,10 @@ const LABELS={closeup:['Roof surface - Detail 1','Roof surface - Detail 2','Roof
  elements:['Pipe jack','Roof vent','Roof valley','Chimney base','Pole base','Vent','Exhaust fan','HVAC unit','Skylight','Roof drain','Satellite dish','Pipe boot'],
  gutters:['Gutter condition','Apparent missing downspout','Vegetation within gutter','Debris within gutter','Detached gutter section','Downspout'],
  anomalies:['Apparent missing section','Apparent missing or displaced roofing material','Displaced roofing material','Displaced / loose roof piece','Visible panel deformation','Discoloration difference','Apparent moss growth','Rust-colored discoloration','Apparent ponding','Tear in roof material']};
-const KIND_T={closeup:'Close-ups',elements:'Elements',gutters:'Gutters',anomalies:'Anomalies'};
+const KIND_T={closeup:'Close-ups',elements:'Elements',gutters:'Gutters',anomalies:'Anomalies',metals:'Roof Metals'};
+LABELS.metals=['Turtle vent','Pipe jack','Valley','Gutter apron','Ridge vent','Box vent','Exhaust vent','Drip edge','Step flashing','Chimney flashing','Skylight','Satellite dish'];
+const SIDE_RES=['Front Face','Front-Right Corner','Right Face','Rear-Right Corner','Rear Face','Rear-Left Corner','Left Face','Front-Left Corner'];
+const SLOPES=['Front Slope','Right Slope','Rear Slope','Left Slope'];
 /* report wording by inspection level ({b} building, {d} date, {biz} company, {secs} roof sections, {pg} gallery page) */
 const OBS=['aged and visibly weathered','multiple areas of apparent damage','missing or displaced roofing material','localized deformation','dark spotting','apparent moss growth','rust-colored discoloration','substantial color variation among roof panels','apparent ponding','debris accumulation','vegetation within gutters'];
 const RTEXT={
@@ -261,6 +264,13 @@ const RTEXT={
   basis:'Descriptions and labels reflect exterior conditions apparent in the imagery at the time of capture. Terms such as rust-colored surface areas, differing panel colors and apparent missing or displaced material are photographic observations; they do not, by themselves, establish material composition, cause, age, extent or the condition of concealed components.',
   method:'The inspection was conducted remotely using aerial photographs. It did not include walking the roof, opening roof assemblies, interior or structural examination, moisture testing, material sampling or engineering analysis. Image visibility is influenced by flight angle, obstruction, lighting and resolution. This report documents conditions visible in the recorded imagery and does not establish the cause or timing of any observed condition, verify watertightness or certify structural integrity.',
   thanks:'Thank you for choosing SkyGuard. This basic inspection report documents the photographed roof conditions and includes access to the original unannotated images supplied with the inspection.'},
+ residential:{level:'Residential Inspection',covH:'Inspection coverage',
+  cov:'This report includes {list}. Each slope includes a marked test area with close-ups of the circled conditions. Original unannotated photographs are available through the gallery on page {pg}.',
+  recH:'Recommendation',rec:'An in-person roof inspection by a qualified roofing contractor or insurance adjuster is recommended to confirm the severity of each condition marked in this report. Routine roof maintenance, either by the owner or through a roof maintenance program, is also recommended.',
+  disc:'This report documents the aerial visual roof inspection of {b} conducted by {biz} on {d}. The report includes roof overviews, exterior side views, each roof slope with a marked test area, close-up photographs of the circled conditions, and roof metals and penetrations. The corresponding client gallery provides the original unannotated aerial photographs.',
+  basis:'Circles mark apparent surface irregularities visible in the imagery at the time of capture, such as granule loss, blemishes, bruising-like marks or exposed mat. These are photographic observations; they do not, by themselves, confirm hail or impact damage, establish cause, age or extent, or show the condition of concealed components. Test areas are approximate and are shown for reference only.',
+  method:'The inspection was conducted remotely using aerial photographs. It did not include walking the roof, lifting shingles, interior or attic examination, moisture testing, material sampling or engineering analysis. Image visibility is influenced by flight angle, obstruction, lighting and resolution. This report documents conditions visible in the recorded imagery and does not determine insurance coverage, establish the cause or timing of any observed condition, verify watertightness or certify roof performance.',
+  thanks:'Thank you for choosing SkyGuard. This report documents the photographed roof conditions and includes access to the original unannotated images supplied with the inspection.'},
  comprehensive:{level:'Comprehensive Inspection',covH:'Comprehensive photo coverage',
   cov:'This comprehensive report includes roof overviews and close-up photographs covering every roof section, including the roof surfaces, gutters, penetrations, and visible conditions. The full set of unannotated photographs is available through the gallery on page {pg}.',
   disc:'This report documents the comprehensive aerial visual inspection of the {b} roof conducted by {biz} on {d}. Close-up photographs were taken throughout every section of the roof{secs}, roof surfaces, roof penetrations, gutters, and visible conditions. The accompanying client gallery provides the full set of unannotated photographs.',
@@ -268,9 +278,9 @@ const RTEXT={
   method:'The work was performed remotely using aerial imagery. It did not include roof walking, interior or structural examination, opening of assemblies, moisture testing, material sampling, or engineering analysis. Visibility may be affected by camera angle, lighting, obstructions, and image resolution. Conditions hidden from view cannot be documented through aerial photography alone. This report does not determine damage cause or age, prescribe repairs, establish code compliance, or certify or warrant roof performance, condition, or watertightness.',
   thanks:'Thank you for choosing SkyGuard. The comprehensive report includes close-up imagery of the roof, and the corresponding original unannotated photographs are accessible through the client gallery.'}};
 const joinList=a=>a.length<2?(a[0]||''):a.length===2?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
-function coverageList(sections){const k=new Set();(sections||[]).forEach(s=>{if(s.type==='top')k.add('top');if(s.type==='photos'&&/side/i.test(s.title))k.add('side');if(s.type==='annotated')k.add(s.kind||(s.mode==='zoom'?'closeup':'elements'))});
+function coverageList(sections){const k=new Set();(sections||[]).forEach(s=>{if(s.type==='top')k.add('top');if(s.type==='photos'&&/side/i.test(s.title))k.add('side');if(s.type==='slope'||s.type==='hits')k.add('slopes');if(s.type==='annotated')k.add(s.kind||(s.mode==='zoom'?'closeup':'elements'))});
  const n=(sections||[]).filter(s=>s.type==='annotated'&&s.kind==='anomalies').reduce((a,s)=>a+(s.markers||[]).filter(m=>m.photoId).length,0);
- const o=[];if(k.has('top'))o.push('an overall roof view');if(k.has('side'))o.push('exterior side views');if(k.has('closeup'))o.push('selected roof-surface close-ups');if(k.has('elements'))o.push('visible roof elements');if(k.has('gutters'))o.push('gutter conditions');if(k.has('anomalies'))o.push(n===1?'a documented anomaly':'documented anomalies');
+ const o=[];if(k.has('top'))o.push('an overall roof view');if(k.has('side'))o.push('exterior side views');if(k.has('closeup'))o.push('selected roof-surface close-ups');if(k.has('elements'))o.push('visible roof elements');if(k.has('gutters'))o.push('gutter conditions');if(k.has('anomalies'))o.push(n===1?'a documented anomaly':'documented anomalies');if(k.has('slopes'))o.push(`each roof slope (${(sections||[]).filter(s=>s.type==='slope').length||'all'})`);if(k.has('metals'))o.push('roof metals and penetrations');
  return joinList(o.length?o:['roof overviews and selected close-up photographs'])}
 function fillText(t,v){return String(t||'').replace(/\{(\w+)\}/g,(m,k)=>v[k]??'')}
 /* compose a roof-condition sentence from ticked observations */
@@ -278,6 +288,8 @@ function conditionSentence(obs){const a=(obs||[]).filter(Boolean);if(!a.length)r
  const lead=first?`The roof appears ${first}`:'The roof shows';const rest=a.slice(0,4),more=a.slice(4);
  return `${lead}${rest.length?`, with ${joinList(rest)}`:''}.${more.length?` Photographs also show ${joinList(more)}.`:''}`}
 const SECTION_TYPES={
+ slope:{t:'Slope',d:'Slope photo + top view with the slope highlighted in yellow'},
+ hits:{t:'Test area',d:'Test-square photo with circles + automatic close-up tiles of each circle'},
  top:{t:'Top view',d:'One large overhead photo with a north arrow'},
  photos:{t:'Photo page',d:'1, 2, 4, 6 or 8 labeled photos per page'},
  closing:{t:'Disclaimer & photo link',d:'Inspection disclosure, thank-you note and a QR code to the photo gallery'},
@@ -289,8 +301,11 @@ function newSection(kind,group){
  const id=uid(),g=group||'';
  if(kind==='top')return {id,type:'top',title:'Top View',photoId:'',north:{show:true,angle:0}};
  if(kind==='top2')return {id,type:'photos',title:'Top View',layout:'2',items:[{photoId:'',label:''},{photoId:'',label:''}]};
- if(KIND_T[kind])return {id,type:'annotated',kind,mode:kind==='closeup'?'zoom':'circles',group:g,title:g?`${g} - ${KIND_T[kind]}`:`Roof ${KIND_T[kind]}`,mainId:'',north:{show:true,angle:0},markers:[]};
+ if(KIND_T[kind])return {id,type:'annotated',kind,mode:kind==='closeup'?'zoom':'circles',group:g,title:kind==='metals'?(g?`${g} - Roof Metals`:'Roof Metals'):g?`${g} - ${KIND_T[kind]}`:`Roof ${KIND_T[kind]}`,mainId:'',north:{show:true,angle:0},markers:[]};
  if(kind==='closing')return {id,type:'closing',title:'Disclaimer and Photo Link'};
+ if(kind==='side_res')return {id,type:'photos',title:'Side Views',layout:'8',items:SIDE_RES.map(l=>({photoId:'',label:l}))};
+ if(kind==='slope')return {id,type:'slope',title:g||'Front Slope',group:g||'Front Slope',photoId:'',topId:'',polys:[]};
+ if(kind==='hits')return {id,type:'hits',title:g||'Front Slope',group:g||'Front Slope',photoId:'',caption:'This image makes up less than 1 SQ',hits:[],r:.018,zoom:2.6};
  if(kind==='side')return {id,type:'photos',title:'Side Views',layout:'8',items:SIDE_LABELS.map(l=>({photoId:'',label:l}))};
  if(kind==='photos')return {id,type:'photos',title:'Photos',layout:'4',items:[]};
  if(kind==='annotated')return {id,type:'annotated',title:'Roof Area',mainId:'',north:{show:true,angle:0},markers:[]};
@@ -310,6 +325,8 @@ function newSection(kind,group){
 const defaultSections=()=>[newSection('top'),newSection('side'),newSection('closing')];
 function sectionPhotoIds(s){const o=[];if(!s)return o;
  if(s.type==='top'&&s.photoId)o.push(s.photoId);
+ if(s.type==='slope'){s.photoId&&o.push(s.photoId);s.topId&&o.push(s.topId)}
+ if(s.type==='hits'&&s.photoId)o.push(s.photoId);
  if(s.type==='photos')(s.items||[]).forEach(i=>i.photoId&&o.push(i.photoId));
  if(s.type==='annotated'){s.mainId&&o.push(s.mainId);(s.markers||[]).forEach(m=>m.photoId&&o.push(m.photoId))}
  if(s.type==='compare')(s.pairs||[]).forEach(p=>{p.a&&o.push(p.a);p.b&&o.push(p.b)});
@@ -317,7 +334,8 @@ function sectionPhotoIds(s){const o=[];if(!s)return o;
 const PER={'1':1,'2':2,'4':4,'6':6,'8':8};
 function sectionPages(s){ // how many PDF pages a section takes
  if(s.type==='photos')return Math.max(1,Math.ceil((s.items||[]).filter(i=>i.photoId).length/(PER[s.layout]||4)));
- if(s.type==='annotated')return Math.max(1,Math.ceil((s.markers||[]).length/4));
+ if(s.type==='annotated')return Math.max(1,Math.ceil((s.markers||[]).length/(s.kind==='metals'?10:4)));
+ if(s.type==='slope'||s.type==='hits')return 1;
  if(s.type==='closing'||s.type==='top')return 1;
  if(s.type==='compare')return Math.max(1,Math.ceil((s.pairs||[]).filter(p=>p.a||p.b).length/2));
  return 1}
@@ -335,6 +353,12 @@ const STATES={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California
 function locFrom(lines){const l=String((lines||[]).slice(-1)[0]||''),m=l.match(/^(.*?),?\s+([A-Z]{2})\b/);return m&&STATES[m[2]]?`${m[1].replace(/,$/,'')}, ${STATES[m[2]]}`:l}
 let qrP=null;
 function qrMatrix(url){return (qrP||=new Promise(res=>{if(window.qrcode)return res(window.qrcode);const sc=document.createElement('script');sc.src=new URL('../portal/qrcode.js',location.href).href;sc.onload=()=>res(window.qrcode);sc.onerror=()=>{qrP=null;res(null)};document.head.appendChild(sc)})).then(Q=>{if(!Q)return null;try{const q=Q(0,'M');q.addData(url);q.make();const n=q.getModuleCount();return{n,dark:(r,c)=>q.isDark(r,c)}}catch(e){return null}})}
+const bmCache=new Map();
+async function bitmapOf(url){if(bmCache.has(url))return bmCache.get(url);const pr=(async()=>{const r=await fetch(url,{mode:'cors'});if(!r.ok)throw new Error('img '+r.status);return createImageBitmap(await r.blob())})();bmCache.set(url,pr);pr.catch(()=>bmCache.delete(url));return pr}
+/* a square close-up cut out of a photo around (cx,cy) — side is a fraction of the photo width */
+async function cropData(url,cx,cy,side,outW=420){const bm=await bitmapOf(url),s=Math.max(8,side*bm.width),sx=Math.min(bm.width-s,Math.max(0,cx*bm.width-s/2)),sy=Math.min(bm.height-s,Math.max(0,cy*bm.height-s/2));
+ const cv=document.createElement('canvas');cv.width=cv.height=outW;const cx2=cv.getContext('2d');cx2.imageSmoothingQuality='high';cx2.drawImage(bm,sx,sy,s,s,0,0,outW,outW);
+ return {data:cv.toDataURL('image/jpeg',.85),ox:(cx*bm.width-sx)/s,oy:(cy*bm.height-sy)/s,scale:bm.width/s}}
 /* rep: {title,number,client,site,inspectionDate,deliveredDate,condition,summary,recommendations,details,findings,photos:[{id,caption,category,thumbUrl,webUrl,origUrl}],sections,coverPhotoId,disclaimer}
    opts: {findings:true, appendix:false, galleryUrl}  onProg(fraction,text) */
 async function buildReportPDF(rep,opts={},onProg=()=>{}){
@@ -407,6 +431,36 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
    chrome(title);const p=byId[s.photoId];
    if(p){const im=await getImg(p,2200);if(im){const w=CW+22,h=Math.min(BOT-120,w*im.h/im.w),x=X0-11,y=104+(BOT-104-h)/2-10;pdf.setFillColor('#111');pdf.rect(x,y,w,h,'F');pdf.addImage(im.data,'JPEG',x,y,w,h,undefined,'FAST');pdf.setDrawColor('#000');pdf.setLineWidth(1.2);pdf.rect(x,y,w,h,'S');
     if(s.north?.show!==false)northArrow(x+w-28,y+h-28,s.north?.angle)}}
+  }
+  else if(s.type==='slope'){
+   chrome(title);const ph=BOT-104-24,h1=Math.round(ph*.49);
+   await coverImg(s.photoId,X0,104,CW,h1,1800);
+   const r=await containImg(s.topId,X0,104+h1+16,CW,ph-h1-16,1800);
+   if(s.topId){const polys=(s.polys||[]).filter(pg=>pg.length>2);if(polys.length){pdf.saveGraphicsState();try{pdf.setGState(new pdf.GState({opacity:.82}))}catch(e){}pdf.setFillColor(YEL);
+    polys.forEach(pg=>{const pts=pg.map(q=>[r.x+q.x*r.w,r.y+q.y*r.h]),d=pts.slice(1).map((q,i)=>[q[0]-pts[i][0],q[1]-pts[i][1]]);pdf.lines(d,pts[0][0],pts[0][1],[1,1],'F',true)});pdf.restoreGraphicsState();
+    pdf.setDrawColor('#000');pdf.setLineWidth(.6);polys.forEach(pg=>{const pts=pg.map(q=>[r.x+q.x*r.w,r.y+q.y*r.h]),d=pts.slice(1).map((q,i)=>[q[0]-pts[i][0],q[1]-pts[i][1]]);pdf.lines(d,pts[0][0],pts[0][1],[1,1],'S',true)})}
+    if(s.north?.show)northArrow(r.x+r.w-26,r.y+r.h-26,s.north?.angle)}
+  }
+  else if(s.type==='hits'){
+   chrome(title);let y=104;if(s.caption){font('O4',8.5,MUTE);text(s.caption,X0,y+4);y+=12}
+   const r=await containImg(s.photoId,X0,y,CW,318,2000),hs=(s.hits||[]),R0=(+s.r||.018)*r.w;
+   pdf.setDrawColor(YEL);pdf.setLineWidth(1.4);hs.forEach(h=>pdf.circle(r.x+h.x*r.w,r.y+h.y*r.h,R0,'S'));
+   const tiles=hs.slice(0,10);if(tiles.length){const p=byId[s.photoId],ty=y+318+28,tw=CW/5,th=tw,rows=Math.ceil(tiles.length/5);
+    pdf.setFillColor('#000');pdf.rect(X0-3,ty-3,CW+6,rows*th+6,'F');
+    for(let i=0;i<tiles.length;i++){const h=tiles[i],x=X0+(i%5)*tw,yy=ty+Math.floor(i/5)*th,side=(+s.r||.018)*2*(+s.zoom||2.6);
+     try{const c=await cropData(p.webUrl||p.origUrl,h.x,h.y,side,360);pdf.addImage(c.data,'JPEG',x+1.5,yy+1.5,tw-3,th-3,undefined,'FAST');
+      pdf.setDrawColor(YEL);pdf.setLineWidth(2);pdf.circle(x+1.5+c.ox*(tw-3),yy+1.5+c.oy*(th-3),(tw-3)/((+s.zoom||2.6)*2)*1.0,'S')}catch(e){pdf.setFillColor('#333');pdf.rect(x+1.5,yy+1.5,tw-3,th-3,'F')}
+     done++;onProg(Math.min(.97,done/Math.max(1,total)),'Cutting close-ups')}}
+  }
+  else if(s.type==='annotated'&&s.kind==='metals'){
+   const ms=(s.markers||[]),per=10;
+   for(let k=0;k<Math.max(1,ms.length);k+=per){chrome(k?title+' (cont.)':title);
+    const r=await containImg(s.mainId,X0,104,CW,330,2000),chunk=ms.slice(k,k+per);
+    chunk.forEach((m,j)=>{if(m.x==null)return;const px=r.x+(+m.x)*r.w,py=r.y+(+m.y)*r.h;pdf.setLineWidth(2.2);pdf.setDrawColor('#000');pdf.circle(px,py,6.4,'S');pdf.setLineWidth(1.5);pdf.setDrawColor(YEL);pdf.circle(px,py,6.4,'S');outlined(String(k+j+1),px-3.5,py-9,10)});
+    if(s.north?.show!==false&&s.mainId)northArrow(X0+CW-26,104+330-26,s.north?.angle);
+    const tw=CW/5,th=Math.round(tw*.82),gy=104+330+36;
+    for(let j=0;j<chunk.length;j++){const m=chunk[j],c=j%5,rr=Math.floor(j/5),x=X0+c*tw,y=gy+rr*(th+26);font('O4',7.4,INK);text(pdf.splitTextToSize(m.label||'',tw-6)[0]||'',x+2,y-4);
+     await coverImg(m.photoId,x+2,y,tw-4,th,700);outlined(String(k+j+1),x+7,y+12,10)}}
   }
   else if(s.type==='annotated'){
    const ms=(s.markers||[]),zoom=s.mode==='zoom',per=4;
@@ -505,7 +559,7 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
  {const sx=X0-11+cw2+14+14,sw=cw2-28;let y=cy+50;const cd=COND[rep.condition];
   const block=(h,body,size=7.6,max=99)=>{if(!body)return;font('O7',8.2,INK);text(h,sx,y);y+=11;const ls=wrapL(body,'O4',size,sw).slice(0,max);font('O4',size,'#33363c');ls.forEach(l=>{text(l,sx,y);y+=size*1.32});y+=12};
   block('Roof condition'+(cd&&!rep.scopeKind?' — '+cd.t:''),rep.condText||rep.summary,7.6,10);
-  if(rep.scopeKind){const gp=closingPage||pdf.getNumberOfPages();block(T.covH,rep.coverage||fillText(T.cov,{list:coverageList(sections),pg:gp}),7.6,8)}
+  if(rep.scopeKind){const gp=closingPage||pdf.getNumberOfPages();if(T.recH)block(T.recH,rep.recText||T.rec,7.6,7);block(T.covH,rep.coverage||fillText(T.cov,{list:coverageList(sections),pg:gp}),7.6,7)}
   else{block('Recommendation',rep.recommendations,7.6,7);const room=Math.max(2,Math.floor((cy+ch-12-y-11)/(6.8*1.32)));block('Inspection Limitations',rep.disclaimer??S.reportDisclaimer,6.8,room)}}
  {const grouped=[];sectionStart.forEach(e=>{const last=grouped[grouped.length-1];if(e.g&&last&&last.g===e.g){last.b=e.b}else grouped.push({...e,t:e.g||e.t})});
   const list=[{t:'Overview',a:1,b:1},...grouped];const room=ch-48,step=Math.min(15.5,room/Math.max(1,list.length));let y=cy+50;
@@ -515,7 +569,7 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
  onProg(1,'Done');return pdf.output('blob');
 }
 
-window.SG={LABELS,KIND_T,OBS,RTEXT,coverageList,fillText,conditionSentence,locFrom,esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
+window.SG={SIDE_RES,SLOPES,cropData,LABELS,KIND_T,OBS,RTEXT,coverageList,fillText,conditionSentence,locFrom,esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
  layout,toSVG,renderPages,buildPDF,buildReportPDF,docTitle,docFileName,plainTerms,saveBlob,ready,measureLogo,STAGES,SEV,COND,imgData,SCOPES,scopeOf,scopeForService,scopeDisclaimer,GENERAL_LIMITS,payLinkOf,SECTION_TYPES,newSection,defaultSections,sectionPhotoIds,sectionPages,MARKER_LABELS,
  get S(){return S},setSettings(v){S=mergeSettings(v);return measureLogo()},logoSrc};
 })();
