@@ -1089,7 +1089,7 @@ function quickBuild(box) {
           if (p.k === "top") { const s = SG.newSection("top"); s.photoId = p.photo?.id || ""; out.push(s); }
           else if (p.k === "side_res") { const s = SG.newSection("side_res"); (p.photos || []).forEach((ph, i) => { if (s.items[i]) s.items[i].photoId = ph.id; }); out.push(s); }
           else if (p.k === "slope") { const s = SG.newSection("slope", p.group); s.photoId = p.photo?.id || ""; s.topId = p.top?.id || ""; out.push(s); }
-          else if (p.k === "hits") { const s = SG.newSection("hits", p.group); s.photoId = p.photo?.id || ""; s.tiles = (p.tiles || []).map(ph => ({ photoId: ph.id })); out.push(s); }
+          else if (p.k === "hits") { const s = SG.newSection("hits", p.group); s.photoId = p.photo?.id || ""; s.tiles = (p.tiles || []).map(ph => ({ photoId: ph.id, cx: .5, cy: .5 })); s.tileN = s.tiles.length > 8 ? 10 : 8; out.push(s); }
           else if (p.k === "side") out.push(SG.newSection("side"));
           else if (p.k === "closing") out.push(SG.newSection("closing"));
           else { const list = p.photos.slice(0, p.kind === "closeup" ? p.take : p.photos.length);
@@ -1121,17 +1121,15 @@ function drawSecEditor() {
         <div class="row" style="margin-top:10px">${cur ? `<button class="btn pri" id="pgDone">Done</button><button class="btn" id="pgUndo">Undo point</button><button class="btn ghost" id="pgCancel">Cancel shape</button>` : `<button class="btn pri" id="pgNew">${polys.length ? "Highlight another area" : "Highlight the slope"}</button>${polys.length ? `<button class="btn" id="pgPop">Remove last area</button>` : ""}`}<span class="spacer"></span><label class="chk"><input type="checkbox" id="nShow2" ${s.north?.show ? "checked" : ""}> North arrow</label></div>` : ""}`;
   }
   if (s.type === "hits") {
-    const ph = ctx.photos.find(x => x.id === s.photoId), hs = s.hits || (s.hits = []);
+    const ph = ctx.photos.find(x => x.id === s.photoId), hs = s.hits || (s.hits = []), N = +s.tileN || 8, tiles = s.tiles || (s.tiles = []);
     ed.innerHTML = head + `<div class="row" style="margin-bottom:10px;align-items:flex-end;gap:12px"><div>${slot(s.photoId, `id="hPick"`, "Test-area photo")}</div><label class="f" style="flex:1">Caption above the photo<input data-s="caption" value="${esc(s.caption || "")}" placeholder="This image makes up less than 1 SQ"></label></div>
-      ${ph ? `<div class="placebar">Click each spot to circle it (${hs.length} circled${hs.length > 10 ? " — the first 10 become close-up tiles" : ""}). Drag a circle to move it · double-click to remove it.</div>
+      ${ph ? `<div class="placebar">Click each spot to circle it (${hs.length} circled). Drag a circle to move it · double-click to remove it.</div>
         <div class="anno" id="hAnno"><img src="${esc(ph.webUrl)}" alt="" draggable="false">${hs.map((h, i) => `<span class="hc" data-h="${i}" style="left:${h.x * 100}%;top:${h.y * 100}%;width:${(s.r || .018) * 200}%;"></span>`).join("")}</div>
-        <div class="row" style="margin-top:10px;gap:16px"><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px">Circle size <input type="range" id="hR" min="0.008" max="0.05" step="0.001" value="${s.r || .018}"></label><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px">Close-up zoom <input type="range" id="hZ" min="1.6" max="5" step="0.1" value="${s.zoom || 2.6}"></label>${hs.length ? `<button class="btn sm ghost" id="hClr">Clear all circles</button>` : ""}</div>
-        ${(s.tiles || []).length ? "" : `<div class="htiles" id="hTiles">${hs.slice(0, 10).map(() => `<span class="ht"></span>`).join("")}</div>`}` : `<div class="empty" style="padding:30px"><b>Pick the test-area photo</b>The close shot of about one square of shingles.</div>`}
-      <h3 style="margin:18px 0 6px">Close-up photos <small class="sub" style="font-weight:500">(the grid at the bottom of the page — usually 8)</small></h3>
-      ${(s.tiles || []).length ? `<div class="tslots">${s.tiles.map((t, i) => `<div class="tslot">${slot(t.photoId, `data-tpick="${i}"`, "Close-up")}<div class="row" style="gap:2px;justify-content:center"><button class="icon-btn" data-tmv="${i}:-1" aria-label="Move earlier">◀</button><button class="icon-btn" data-tmv="${i}:1" aria-label="Move later">▶</button><button class="icon-btn" data-tdel="${i}" aria-label="Remove">${ico("x")}</button></div></div>`).join("")}</div>
-        <label class="chk" style="margin-top:8px"><input type="checkbox" id="tCirc" ${s.tileCircle !== false ? "checked" : ""}> Draw a yellow circle in the middle of each close-up</label>` : `<p class="mini" style="margin:0 0 8px">None picked yet — until you add some, the tiles are cut from your circles on the top photo (shown above).</p>`}
-      <div class="row" style="margin-top:8px"><button class="btn ${(s.tiles || []).length ? "" : "pri"}" id="tAdd">${ico("plus")} ${(s.tiles || []).length ? "Add more close-ups" : "Choose the close-up photos"}</button>${(s.tiles || []).length ? `<button class="btn ghost" id="tClr">Use automatic tiles instead</button>` : ""}</div>
-      <p class="mini">Up to 10: 8 show 4 across, 9–10 show 5 across.</p>`;
+        <div class="row" style="margin-top:10px;gap:16px"><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px">Circle size <input type="range" id="hR" min="0.008" max="0.05" step="0.001" value="${s.r || .018}"></label>${hs.length ? `<button class="btn sm ghost" id="hClr">Clear all circles</button>` : ""}</div>` : `<div class="empty" style="padding:30px"><b>Pick the test-area photo</b>The close shot of about one square of shingles.</div>`}
+      <div class="row" style="margin:18px 0 6px;align-items:center"><h3 style="margin:0">Close-ups</h3><span class="sub">Click a square to choose its photo, then zoom in and center what you want to show.</span><span class="spacer"></span>
+        <label class="f" style="flex-direction:row;display:flex;align-items:center;gap:6px">Squares<select id="tN">${[4, 5, 6, 8, 10].map(n => `<option ${n === N ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
+      <div class="tgrid" style="grid-template-columns:repeat(${N <= 8 ? Math.min(4, N) : 5},1fr)">${Array.from({ length: N }, (_, i) => { const t = tiles[i]; return `<button class="tcell ${t?.photoId ? "has" : ""}" data-tc="${i}" aria-label="Close-up ${i + 1}" style="${t?.photoId ? tileBg(t) : ""}">${t?.photoId ? (s.tileCircle !== false ? `<i class="tcirc"></i>` : "") : `<span>+<small>Close-up ${i + 1}</small></span>`}</button>`; }).join("")}</div>
+      <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="tCirc" ${s.tileCircle !== false ? "checked" : ""}> Yellow circle in the middle of each close-up</label><span class="spacer"></span>${ph && hs.length ? `<button class="btn sm" id="tAuto" title="Fills the empty squares with zoomed-in spots from your circles">Fill empty squares from my circles</button>` : ""}</div>`;
   }
   if (s.type === "closing") {
     const T = SG.RTEXT[B.scope] || SG.RTEXT.basic, C = s.closing || (s.closing = {});
@@ -1180,10 +1178,11 @@ function drawSecEditor() {
 
   const pick1 = async (cur, title) => (await pickPhotos({ title, multi: false, selected: cur ? [cur] : [] }))?.[0];
   if (s.type === "slope" || s.type === "hits") { const sm = $(`.secitem[data-sec="${s.id}"] small`), left = s.type === "slope" ? !(s.photoId && s.topId && (s.polys || []).some(p => p.length > 2)) : !(s.photoId && (s.hits || []).length); if (sm) sm.innerHTML = left ? `<span class="todo">${s.type === "slope" ? "highlight to draw" : "circles to add"}</span>` : esc(SG.SECTION_TYPES[s.type].t); }
-  if (s.type === "slope" || s.type === "hits") { ed.oninput = e => { const t = e.target; if (t.dataset.s) { s[t.dataset.s] = t.value; save(); if (t.dataset.s === "title") { const b = $(`.secitem[data-sec="${s.id}"] b`); if (b) b.textContent = t.value || "Untitled"; } } }; ed.onchange = e => { if (e.target.dataset.s === "group") tabPages($("#tab")); }; ed.onclick = async e => { if (e.target.closest("#secDel")) { if (await confirmBox("Delete this page?", s.title || "", "Delete", true)) { B.sections = B.sections.filter(x => x !== s); change(); tabPages($("#tab")); } } };
+  if (s.type === "slope") { ed.oninput = e => { const t = e.target; if (t.dataset.s) { s[t.dataset.s] = t.value; save(); if (t.dataset.s === "title") { const b = $(`.secitem[data-sec="${s.id}"] b`); if (b) b.textContent = t.value || "Untitled"; } } }; ed.onchange = e => { if (e.target.dataset.s === "group") tabPages($("#tab")); }; ed.onclick = async e => { if (e.target.closest("#secDel")) { if (await confirmBox("Delete this page?", s.title || "", "Delete", true)) { B.sections = B.sections.filter(x => x !== s); change(); tabPages($("#tab")); } } }; }
   if (s.type === "slope") {
     const an = $("#slAnno");
-    ed.addEventListener("click", async e => {
+    const slopeClick = async e => {
+      if (e.target.closest("#secDel")) { if (await confirmBox("Delete this page?", s.title || "", "Delete", true)) { B.sections = B.sections.filter(x => x !== s); change(); tabPages($("#tab")); } return; }
       if (e.target.closest("#slPick")) { const id = await pick1(s.photoId, "Slope photo"); if (id) { s.photoId = id; save(); redraw(); } }
       if (e.target.closest("#slTop")) { const id = await pick1(s.topId, "Top-view photo"); if (id) { s.topId = id; ctx.lastTop = id; save(); redraw(); } }
       if (e.target.closest("#slTopLast")) { s.topId = ctx.lastTop; save(); redraw(); }
@@ -1192,38 +1191,37 @@ function drawSecEditor() {
       if (e.target.closest("#pgUndo")) { s.polys[s.polys.length - 1].pop(); save(); drawSecEditor(); }
       if (e.target.closest("#pgCancel")) { s.polys.pop(); ctx.polyOpen = false; save(); drawSecEditor(); }
       if (e.target.closest("#pgPop")) { s.polys.pop(); save(); drawSecEditor(); }
-    });
-    ed.addEventListener("change", e => { if (e.target.id === "nShow2") { s.north = { ...(s.north || {}), show: e.target.checked }; save(); } });
-    if (an) an.addEventListener("click", e => { if (!ctx.polyOpen) return; const r = an.querySelector("img").getBoundingClientRect(), c = s.polys[s.polys.length - 1], q = { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) };
+    };
+    ed.onclick = slopeClick;
+    ed.onchange = e => { if (e.target.id === "nShow2") { s.north = { ...(s.north || {}), show: e.target.checked }; save(); } if (e.target.dataset.s === "group") tabPages($("#tab")); };
+    if (an) an.onclick = (e => { if (!ctx.polyOpen) return; const r = an.querySelector("img").getBoundingClientRect(), c = s.polys[s.polys.length - 1], q = { x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4) };
       if (c.length >= 3 && Math.hypot((q.x - c[0].x) * r.width, (q.y - c[0].y) * r.height) < 14) { ctx.polyOpen = false; save(); toast("Slope highlighted"); return drawSecEditor(); } // clicked the first corner = done
       c.push(q); save(); drawSecEditor(); });
     return;
   }
   if (s.type === "hits") {
-    const an = $("#hAnno");
-    ed.addEventListener("click", async e => {
-      if (e.target.closest("#hPick")) { const id = await pick1(s.photoId, "Test-area photo"); if (id) { s.photoId = id; save(); redraw(); } }
-      if (e.target.closest("#tAdd")) { const ids = await pickPhotos({ title: `Close-ups for ${s.title}`, selected: [] }); if (ids?.length) { s.tiles = [...(s.tiles || []), ...ids.map(id => ({ photoId: id }))].slice(0, 10); save(); drawSecEditor(); } }
-      const tp = e.target.closest("[data-tpick]"); if (tp) { const t = s.tiles[+tp.dataset.tpick]; const id = await pick1(t.photoId, "Close-up photo"); if (id) { t.photoId = id; save(); drawSecEditor(); } }
-      const tm = e.target.closest("[data-tmv]"); if (tm) { const [i, d] = tm.dataset.tmv.split(":").map(Number), j = i + d; if (j >= 0 && j < s.tiles.length) { [s.tiles[i], s.tiles[j]] = [s.tiles[j], s.tiles[i]]; save(); drawSecEditor(); } }
-      const td = e.target.closest("[data-tdel]"); if (td) { s.tiles.splice(+td.dataset.tdel, 1); save(); drawSecEditor(); }
-      if (e.target.closest("#tClr")) { s.tiles = []; save(); drawSecEditor(); }
-      if (e.target.closest("#hClr")) { if (await confirmBox("Clear every circle?", "", "Clear")) { s.hits = []; save(); drawSecEditor(); } }
-    });
-    ed.addEventListener("change", e => { if (e.target.id === "tCirc") { s.tileCircle = e.target.checked; save(); } });
-    ed.addEventListener("input", e => { if (e.target.id === "hR") { s.r = +e.target.value; $$(".hc", ed).forEach(c => c.style.width = s.r * 200 + "%"); save(); drawTiles(); } if (e.target.id === "hZ") { s.zoom = +e.target.value; save(); drawTiles(); } });
-    const drawTiles = async () => { const box = $("#hTiles"), p = ctx.photos.find(x => x.id === s.photoId); if (!box || !p) return; const hs = s.hits.slice(0, 10), my = (ctx.tileRun = (ctx.tileRun || 0) + 1);
-      for (let i = 0; i < hs.length; i++) { try { const c = await SG.cropData(p.webUrl, hs[i].x, hs[i].y, (s.r || .018) * 2 * (s.zoom || 2.6), 200); if (ctx.tileRun !== my) return; const el = box.children[i]; if (el) el.innerHTML = `<img src="${c.data}" alt=""><i style="left:${c.ox * 100}%;top:${c.oy * 100}%;width:${100 / (s.zoom || 2.6)}%"></i>`; } catch (er) { break; } } };
-    if (!an) return; drawTiles();
+    ed.onclick = async e => {
+      if (e.target.closest("#secDel")) { if (await confirmBox("Delete this page?", s.title || "", "Delete", true)) { B.sections = B.sections.filter(x => x !== s); change(); tabPages($("#tab")); } return; }
+      if (e.target.closest("#hPick")) { const id = await pick1(s.photoId, "Test-area photo"); if (id) { s.photoId = id; save(); redraw(); } return; }
+      if (e.target.closest("#hClr")) { if (await confirmBox("Clear every circle?", "", "Clear")) { s.hits = []; save(); drawSecEditor(); } return; }
+      if (e.target.closest("#tAuto")) { const N = +s.tileN || 8; s.tiles = s.tiles || []; let k = 0; for (let i = 0; i < N && k < s.hits.length; i++) { if (s.tiles[i]?.photoId) continue; const h = s.hits[k++]; s.tiles[i] = { photoId: s.photoId, cx: h.x, cy: h.y, side: (s.r || .018) * 2 * 2.6 }; } save(); drawSecEditor(); return; }
+      const tc = e.target.closest("[data-tc]"); if (tc) { const i = +tc.dataset.tc, t = s.tiles[i];
+        let pid = t?.photoId; if (!pid) { pid = await pick1(null, `Photo for close-up ${i + 1}`); if (!pid) return; }
+        const res = await cropTile({ ...(t || {}), photoId: pid }, `Close-up ${i + 1}`, s.tileCircle !== false); if (!res) return;
+        if (res === "remove") s.tiles[i] = null; else s.tiles[i] = res; save(); drawSecEditor(); return; }
+    };
+    ed.onchange = e => { const t = e.target; if (t.id === "tCirc") { s.tileCircle = t.checked; save(); drawSecEditor(); } if (t.id === "tN") { s.tileN = +t.value; save(); drawSecEditor(); } if (t.dataset.s === "group") tabPages($("#tab")); };
+    ed.oninput = e => { const t = e.target; if (t.dataset.s) { s[t.dataset.s] = t.value; save(); if (t.dataset.s === "title") { const b = $(`.secitem[data-sec="${s.id}"] b`); if (b) b.textContent = t.value || "Untitled"; } return; }
+      if (t.id === "hR") { s.r = +t.value; $$(".hc", ed).forEach(c => c.style.width = s.r * 200 + "%"); save(); } };
+    const an = $("#hAnno"); if (!an) return;
     const img = an.querySelector("img"), pos = e => { const r = img.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
     let drag = null, clickT = null;
-    an.addEventListener("pointerdown", e => { const c = e.target.closest(".hc"); if (!c) return; e.preventDefault(); drag = { el: c, i: +c.dataset.h, moved: false }; c.setPointerCapture(e.pointerId); });
-    an.addEventListener("pointermove", e => { if (!drag) return; drag.moved = true; const p = pos(e), h = s.hits[drag.i]; h.x = +p.x.toFixed(4); h.y = +p.y.toFixed(4); drag.el.style.left = h.x * 100 + "%"; drag.el.style.top = h.y * 100 + "%"; });
-    an.addEventListener("pointerup", () => { if (drag?.moved) { save(); drawTiles(); } drag = null; });
-    an.addEventListener("dblclick", e => { const c = e.target.closest(".hc"); if (!c) return; clearTimeout(clickT); s.hits.splice(+c.dataset.h, 1); save(); drawSecEditor(); });
-    img.addEventListener("click", e => { const p = pos(e); clearTimeout(clickT); clickT = setTimeout(() => { s.hits.push({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) }); save(); drawSecEditor(); }, 220); });
+    an.onpointerdown = e => { const c = e.target.closest(".hc"); if (!c) return; e.preventDefault(); drag = { el: c, i: +c.dataset.h, moved: false }; c.setPointerCapture(e.pointerId); };
+    an.onpointermove = e => { if (!drag) return; drag.moved = true; const p = pos(e), h = s.hits[drag.i]; h.x = +p.x.toFixed(4); h.y = +p.y.toFixed(4); drag.el.style.left = h.x * 100 + "%"; drag.el.style.top = h.y * 100 + "%"; };
+    an.onpointerup = () => { if (drag?.moved) save(); drag = null; };
+    an.ondblclick = e => { const c = e.target.closest(".hc"); if (!c) return; clearTimeout(clickT); s.hits.splice(+c.dataset.h, 1); save(); drawSecEditor(); };
+    img.onclick = e => { const p = pos(e); clearTimeout(clickT); clickT = setTimeout(() => { s.hits.push({ x: +p.x.toFixed(4), y: +p.y.toFixed(4) }); save(); drawSecEditor(); }, 220); };
     return;
-  }
   }
   ed.oninput = e => {
     const t = e.target;
@@ -1288,6 +1286,37 @@ function drawSecEditor() {
     else { m.x = +p.x.toFixed(4); m.y = +p.y.toFixed(4); }
     save(); redraw();
   });
+}
+/* close-up squares: a photo + where to zoom. side = width of the square as a share of the photo width (capped to fit) */
+const aspectOf = p => (p?.w && p?.h ? p.h / p.w : .5625);
+const sideFit = (t, p) => Math.min(t.side ?? 9, 1, 1 / aspectOf(p));
+function tileBg(t) { const p = ctx.photos.find(x => x.id === t.photoId); if (!p) return ""; const ar = aspectOf(p), sd = sideFit(t, p), sy = sd / ar;
+  const px = sd >= 1 ? 50 : ((t.cx ?? .5) - sd / 2) / (1 - sd) * 100, py = sy >= 1 ? 50 : ((t.cy ?? .5) - sy / 2) / (1 - sy) * 100;
+  return `background-image:url('${esc(p.webUrl || p.thumbUrl)}');background-size:${100 / sd}% auto;background-position:${Math.max(0, Math.min(100, px))}% ${Math.max(0, Math.min(100, py))}%`; }
+function cropTile(t0, title, circle) {
+  return new Promise(res => { let done = false; const t = { cx: .5, cy: .5, ...t0 };
+    const m = modal({ title, wide: true, body: `<div class="crop"><div class="cropview" id="cv"></div><div class="cropside"><div class="sub" style="font-weight:700">Zoom</div><input type="range" id="cz" min="0" max="1" step="0.001"><p class="mini">Drag the photo to center what you want to show. Scroll or use the slider to zoom.</p><button class="btn sm" id="cpPhoto">${ico("img")} Use a different photo</button><button class="btn sm ghost" id="cpFit">Show the whole photo</button>${t0.photoId && t0.cx != null ? `<button class="btn sm danger" id="cpDel" style="margin-top:auto">Empty this square</button>` : ""}</div></div>`,
+      foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="cpOk">Use this close-up</button>`,
+      onMount: (ov, close) => {
+        const cv = $("#cv", ov), z = $("#cz", ov);
+        const p = () => ctx.photos.find(x => x.id === t.photoId), minS = () => .02, maxS = () => Math.min(1, 1 / aspectOf(p()));
+        if (t.side == null) t.side = maxS();
+        const toZ = sd => 1 - Math.log(sd / minS()) / Math.log(maxS() / minS()), fromZ = v => minS() * Math.pow(maxS() / minS(), 1 - v);
+        const clamp = () => { const ar = aspectOf(p()); t.side = Math.max(minS(), Math.min(maxS(), t.side)); const sy = t.side / ar; t.cx = Math.max(t.side / 2, Math.min(1 - t.side / 2, t.cx)); t.cy = Math.max(sy / 2, Math.min(1 - sy / 2, t.cy)); };
+        const draw = () => { clamp(); cv.setAttribute("style", tileBg(t)); cv.innerHTML = circle ? `<i class="tcirc"></i>` : ""; z.value = toZ(t.side); };
+        draw();
+        z.oninput = () => { t.side = fromZ(+z.value); draw(); };
+        cv.onwheel = e => { e.preventDefault(); t.side *= e.deltaY > 0 ? 1.12 : 1 / 1.12; draw(); };
+        let d = null;
+        cv.onpointerdown = e => { d = { x: e.clientX, y: e.clientY, cx: t.cx, cy: t.cy }; cv.setPointerCapture(e.pointerId); cv.classList.add("grab"); };
+        cv.onpointermove = e => { if (!d) return; const w = cv.clientWidth, ar = aspectOf(p()); t.cx = d.cx - (e.clientX - d.x) / w * t.side; t.cy = d.cy - (e.clientY - d.y) / w * t.side / ar; draw(); };
+        cv.onpointerup = () => { d = null; cv.classList.remove("grab"); };
+        $("#cpFit", ov).onclick = () => { t.side = maxS(); t.cx = .5; t.cy = .5; draw(); };
+        $("#cpPhoto", ov).onclick = async () => { const id = (await pickPhotos({ title: "Choose a photo", multi: false, selected: [t.photoId] }))?.[0]; if (id) { t.photoId = id; t.side = maxS(); t.cx = t.cy = .5; draw(); } };
+        $("#cpDel", ov) && ($("#cpDel", ov).onclick = () => { done = true; close(); res("remove"); });
+        $("#cpOk", ov).onclick = () => { done = true; clamp(); close(); res({ photoId: t.photoId, cx: +t.cx.toFixed(4), cy: +t.cy.toFixed(4), side: +t.side.toFixed(4) }); };
+      } });
+    const obs = new MutationObserver(() => { if (!document.body.contains(m.el)) { obs.disconnect(); if (!done) res(null); } }); obs.observe(document.body, { childList: true }); });
 }
 const northCtl = s => `<label class="chk"><input type="checkbox" id="nShow" ${s.north?.show !== false ? "checked" : ""}> North arrow</label><label class="f" style="flex-direction:row;display:flex;align-items:center;gap:8px" ${s.north?.show === false ? "hidden" : ""}>Direction <input type="range" id="nAng" min="-180" max="180" step="5" value="${+s.north?.angle || 0}"><span id="nVal" class="sub">${+s.north?.angle || 0}°</span></label>`;
 /* put each zoom box inside the one before it, around the smallest box */
