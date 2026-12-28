@@ -485,3 +485,9 @@ a.ev{text-decoration:none;display:block}
 .cropside{display:flex;flex-direction:column;gap:10px;min-height:100%}
 .cropside input[type=range]{width:100%}
 @media (max-width:760px){.crop{grid-template-columns:1fr}}
+.tcell,.cropview{overflow:hidden}
+.timg{position:absolute;max-width:none;height:auto;display:block;pointer-events:none;user-select:none}
+.terr{position:absolute;inset:0;display:grid;place-items:center;color:#f3c7c2;font-size:13px;text-align:center;padding:10px}
+.cropview .tcirc,.tcell .tcirc{z-index:2}
+.slot.cslot{position:relative;width:132px;height:auto;padding:0;overflow:hidden;border-style:solid;background:#111}
+.slot.cslot em{position:absolute;right:4px;bottom:4px;font-style:normal;font-size:10px;font-weight:700;background:rgba(14,42,71,.85);color:#fff;padding:2px 6px;border-radius:4px;z-index:2}
