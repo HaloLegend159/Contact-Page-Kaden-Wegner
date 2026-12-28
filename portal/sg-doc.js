@@ -326,7 +326,7 @@ const defaultSections=()=>[newSection('top'),newSection('side'),newSection('clos
 function sectionPhotoIds(s){const o=[];if(!s)return o;
  if(s.type==='top'&&s.photoId)o.push(s.photoId);
  if(s.type==='slope'){s.photoId&&o.push(s.photoId);s.topId&&o.push(s.topId)}
- if(s.type==='hits'&&s.photoId)o.push(s.photoId);
+ if(s.type==='hits'){s.photoId&&o.push(s.photoId);(s.tiles||[]).forEach(t=>t.photoId&&o.push(t.photoId))}
  if(s.type==='photos')(s.items||[]).forEach(i=>i.photoId&&o.push(i.photoId));
  if(s.type==='annotated'){s.mainId&&o.push(s.mainId);(s.markers||[]).forEach(m=>m.photoId&&o.push(m.photoId))}
  if(s.type==='compare')(s.pairs||[]).forEach(p=>{p.a&&o.push(p.a);p.b&&o.push(p.b)});
@@ -340,8 +340,10 @@ function sectionPages(s){ // how many PDF pages a section takes
  if(s.type==='compare')return Math.max(1,Math.ceil((s.pairs||[]).filter(p=>p.a||p.b).length/2));
  return 1}
 
+/* a photo the page already showed can sit in the browser cache without the CORS header, which blanks it in the PDF — always fetch a fresh copy */
+const corsFetch=url=>fetch(url,{mode:'cors',cache:'no-store',credentials:'omit'});
 async function imgData(url,maxW,q,aspect){
- const r=await fetch(url,{mode:'cors'});if(!r.ok)throw new Error('img '+r.status);const b=await r.blob();
+ const r=await corsFetch(url);if(!r.ok)throw new Error('img '+r.status);const b=await r.blob();
  const bm=await createImageBitmap(b);let sx=0,sy=0,sw=bm.width,sh=bm.height;
  if(aspect){if(sw/sh>aspect){const cw=sh*aspect;sx=(sw-cw)/2;sw=cw}else{const ch=sw/aspect;sy=(sh-ch)/2;sh=ch}}
  const sc=Math.min(1,maxW/sw),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(sw*sc));cv.height=Math.max(1,Math.round(sh*sc));
@@ -354,7 +356,7 @@ function locFrom(lines){const l=String((lines||[]).slice(-1)[0]||''),m=l.match(/
 let qrP=null;
 function qrMatrix(url){return (qrP||=new Promise(res=>{if(window.qrcode)return res(window.qrcode);const sc=document.createElement('script');sc.src=new URL('../portal/qrcode.js',location.href).href;sc.onload=()=>res(window.qrcode);sc.onerror=()=>{qrP=null;res(null)};document.head.appendChild(sc)})).then(Q=>{if(!Q)return null;try{const q=Q(0,'M');q.addData(url);q.make();const n=q.getModuleCount();return{n,dark:(r,c)=>q.isDark(r,c)}}catch(e){return null}})}
 const bmCache=new Map();
-async function bitmapOf(url){if(bmCache.has(url))return bmCache.get(url);const pr=(async()=>{const r=await fetch(url,{mode:'cors'});if(!r.ok)throw new Error('img '+r.status);return createImageBitmap(await r.blob())})();bmCache.set(url,pr);pr.catch(()=>bmCache.delete(url));return pr}
+async function bitmapOf(url){if(bmCache.has(url))return bmCache.get(url);const pr=(async()=>{const r=await corsFetch(url);if(!r.ok)throw new Error('img '+r.status);return createImageBitmap(await r.blob())})();bmCache.set(url,pr);pr.catch(()=>bmCache.delete(url));return pr}
 /* a square close-up cut out of a photo around (cx,cy) — side is a fraction of the photo width */
 async function cropData(url,cx,cy,side,outW=420){const bm=await bitmapOf(url),s=Math.max(8,side*bm.width),sx=Math.min(bm.width-s,Math.max(0,cx*bm.width-s/2)),sy=Math.min(bm.height-s,Math.max(0,cy*bm.height-s/2));
  const cv=document.createElement('canvas');cv.width=cv.height=outW;const cx2=cv.getContext('2d');cx2.imageSmoothingQuality='high';cx2.drawImage(bm,sx,sy,s,s,0,0,outW,outW);
@@ -374,10 +376,10 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
  const wrapL=(s,f,size,w)=>{font(f,size);return pdf.splitTextToSize(String(s||''),w)};
  const lg=logoSrc();
  /* image cache + progress */
- let total=1,done=0;const cache=new Map();
+ let total=1,done=0,failed=0,lastErr=null;const cache=new Map();
  const want=(id,k)=>{if(id&&byId[id])total++};
  const getImg=async(p,maxW,aspect)=>{const key=p.id+':'+maxW+':'+(aspect?aspect.toFixed(3):'');if(cache.has(key))return cache.get(key);
-  let v=null;try{v=await imgData(p.webUrl||p.origUrl,maxW,maxW>1200?.85:.8,aspect)}catch(e){try{v=await imgData(p.thumbUrl,maxW,.8,aspect)}catch(e2){}}
+  let v=null;try{v=await imgData(p.webUrl||p.origUrl,maxW,maxW>1200?.85:.8,aspect)}catch(e){try{v=await imgData(p.thumbUrl,maxW,.8,aspect)}catch(e2){failed++;lastErr=e2}}
   cache.set(key,v);done++;onProg(Math.min(.97,done/Math.max(1,total)),`Preparing photos ${Math.min(done,total)} of ${total}`);return v};
  const coverImg=async(id,x,y,w,h,maxW=1100)=>{const p=byId[id];pdf.setFillColor('#2a2a2a');pdf.rect(x,y,w,h,'F');if(p){const im=await getImg(p,maxW,w/h);if(im)pdf.addImage(im.data,'JPEG',x,y,w,h,undefined,'FAST')}
   pdf.setDrawColor('#000');pdf.setLineWidth(.7);pdf.rect(x,y,w,h,'S')};
@@ -445,7 +447,13 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
    chrome(title);let y=104;if(s.caption){font('O4',8.5,MUTE);text(s.caption,X0,y+4);y+=12}
    const r=await containImg(s.photoId,X0,y,CW,318,2000),hs=(s.hits||[]),R0=(+s.r||.018)*r.w;
    pdf.setDrawColor(YEL);pdf.setLineWidth(1.4);hs.forEach(h=>pdf.circle(r.x+h.x*r.w,r.y+h.y*r.h,R0,'S'));
-   const tiles=hs.slice(0,10);if(tiles.length){const p=byId[s.photoId],ty=y+318+28,tw=CW/5,th=tw,rows=Math.ceil(tiles.length/5);
+   const own=(s.tiles||[]).filter(t=>byId[t.photoId]).slice(0,10);
+   if(own.length){const cols=own.length<=8?4:5,ty=y+318+28,tw=CW/cols,rows=Math.ceil(own.length/cols),th=Math.min(tw,(BOT-ty-10)/rows);
+    pdf.setFillColor('#000');pdf.rect(X0-3,ty-3,CW+6,rows*th+6,'F');
+    for(let i=0;i<own.length;i++){const x=X0+(i%cols)*tw,yy=ty+Math.floor(i/cols)*th;await coverImg(own[i].photoId,x+1.5,yy+1.5,tw-3,th-3,600);
+     if(s.tileCircle!==false){pdf.setDrawColor(YEL);pdf.setLineWidth(2);pdf.circle(x+tw/2,yy+th/2,Math.min(tw,th)*.27,'S')}
+     if(own[i].label){font('O7',7,'#fff');text(own[i].label,x+5,yy+th-6)}}}
+   const tiles=own.length?[]:hs.slice(0,10);if(tiles.length){const p=byId[s.photoId],ty=y+318+28,tw=CW/5,th=tw,rows=Math.ceil(tiles.length/5);
     pdf.setFillColor('#000');pdf.rect(X0-3,ty-3,CW+6,rows*th+6,'F');
     for(let i=0;i<tiles.length;i++){const h=tiles[i],x=X0+(i%5)*tw,yy=ty+Math.floor(i/5)*th,side=(+s.r||.018)*2*(+s.zoom||2.6);
      try{const c=await cropData(p.webUrl||p.origUrl,h.x,h.y,side,360);pdf.addImage(c.data,'JPEG',x+1.5,yy+1.5,tw-3,th-3,undefined,'FAST');
@@ -566,7 +574,8 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
   list.forEach(e=>{font('O4',Math.min(7.6,step*.52),INK);text(pdf.splitTextToSize(e.t,cw2-70)[0],X0+3,y);text(e.a===e.b?String(e.a):`${e.a}-${e.b}`,X0-11+cw2-14,y,{al:'right'});y+=step})}
  footers();
  pdf.setProperties({title:`${rep.title||'Inspection Report'}${addr?' — '+addr:''}`,author:S.biz.name,subject:addr});
- onProg(1,'Done');return pdf.output('blob');
+ if(failed&&failed>=Math.max(1,(total-1)*.5)){const e=new Error('photos-blocked: '+(lastErr?.message||''));e.failed=failed;throw e}
+ onProg(1,failed?`Done — ${failed} photo${failed>1?'s':''} couldn’t load`:'Done');const out=pdf.output('blob');out.failed=failed;return out;
 }
 
 window.SG={SIDE_RES,SLOPES,cropData,LABELS,KIND_T,OBS,RTEXT,coverageList,fillText,conditionSentence,locFrom,esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
