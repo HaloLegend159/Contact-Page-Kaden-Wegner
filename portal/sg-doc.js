@@ -245,16 +245,52 @@ const COND={excellent:{t:'Excellent',c:'#1d7f46'},good:{t:'Good',c:'#2f8f5b'},fa
 
 /* report page types — shared by the admin editor, the customer page and the PDF */
 const MARKER_LABELS=['Roof Drain','Plumbing Vent','Exhaust Fan','Exhaust Vent','Round Flue Pipe','Gooseneck Exhaust Vent','Cylindrical Vent Stack','Centrifugal Upblast Exhaust Fan','Metal Chimney Stack','Masonry Chimney','HVAC Unit','Skylight','Pipe Boot','Satellite Dish','Tear in roof material','Crack','Ponding water','Hail impact','Missing shingle','Damaged flashing'];
-const SIDE_LABELS=['Northeast Face','Southeast Face','Southwest Face','Northwest Face','North Corner','East Corner','South Corner','West Corner'];
+const SIDE_LABELS=['Northwest Face','West Corner','Southwest Face','South Corner','Southeast Face','East Corner','Northeast Face','North Corner'];
+/* label suggestions per kind of annotated page — the wording used in SkyGuard reports */
+const LABELS={closeup:['Roof surface - Detail 1','Roof surface - Detail 2','Roof surface - Detail 3','Roof surface - Detail 4'],
+ elements:['Pipe jack','Roof vent','Roof valley','Chimney base','Pole base','Vent','Exhaust fan','HVAC unit','Skylight','Roof drain','Satellite dish','Pipe boot'],
+ gutters:['Gutter condition','Apparent missing downspout','Vegetation within gutter','Debris within gutter','Detached gutter section','Downspout'],
+ anomalies:['Apparent missing section','Apparent missing or displaced roofing material','Displaced roofing material','Displaced / loose roof piece','Visible panel deformation','Discoloration difference','Apparent moss growth','Rust-colored discoloration','Apparent ponding','Tear in roof material']};
+const KIND_T={closeup:'Close-ups',elements:'Elements',gutters:'Gutters',anomalies:'Anomalies'};
+/* report wording by inspection level ({b} building, {d} date, {biz} company, {secs} roof sections, {pg} gallery page) */
+const OBS=['aged and visibly weathered','multiple areas of apparent damage','missing or displaced roofing material','localized deformation','dark spotting','apparent moss growth','rust-colored discoloration','substantial color variation among roof panels','apparent ponding','debris accumulation','vegetation within gutters'];
+const RTEXT={
+ basic:{level:'Basic Inspection',covH:'Basic inspection coverage',
+  cov:'This basic report includes {list}. Original unannotated photographs are available through the gallery on page {pg}.',
+  disc:'This report documents the basic aerial visual roof inspection of {b} conducted by {biz} on {d}. The report includes roof overviews, exterior perspectives, selected close-up photographs of roof surfaces, roof accessories and visible conditions. The corresponding client gallery provides the original unannotated aerial photographs.',
+  basis:'Descriptions and labels reflect exterior conditions apparent in the imagery at the time of capture. Terms such as rust-colored surface areas, differing panel colors and apparent missing or displaced material are photographic observations; they do not, by themselves, establish material composition, cause, age, extent or the condition of concealed components.',
+  method:'The inspection was conducted remotely using aerial photographs. It did not include walking the roof, opening roof assemblies, interior or structural examination, moisture testing, material sampling or engineering analysis. Image visibility is influenced by flight angle, obstruction, lighting and resolution. This report documents conditions visible in the recorded imagery and does not establish the cause or timing of any observed condition, verify watertightness or certify structural integrity.',
+  thanks:'Thank you for choosing SkyGuard. This basic inspection report documents the photographed roof conditions and includes access to the original unannotated images supplied with the inspection.'},
+ comprehensive:{level:'Comprehensive Inspection',covH:'Comprehensive photo coverage',
+  cov:'This comprehensive report includes roof overviews and close-up photographs covering every roof section, including the roof surfaces, gutters, penetrations, and visible conditions. The full set of unannotated photographs is available through the gallery on page {pg}.',
+  disc:'This report documents the comprehensive aerial visual inspection of the {b} roof conducted by {biz} on {d}. Close-up photographs were taken throughout every section of the roof{secs}, roof surfaces, roof penetrations, gutters, and visible conditions. The accompanying client gallery provides the full set of unannotated photographs.',
+  basis:'Descriptions and labels record apparent exterior conditions visible in the aerial imagery at the time of capture. Terms describing missing or displaced material, deformation, discoloration, rust-colored areas, or apparent moss growth are visual observations, not laboratory identification or confirmation of cause, timing, material condition, or concealed damage.',
+  method:'The work was performed remotely using aerial imagery. It did not include roof walking, interior or structural examination, opening of assemblies, moisture testing, material sampling, or engineering analysis. Visibility may be affected by camera angle, lighting, obstructions, and image resolution. Conditions hidden from view cannot be documented through aerial photography alone. This report does not determine damage cause or age, prescribe repairs, establish code compliance, or certify or warrant roof performance, condition, or watertightness.',
+  thanks:'Thank you for choosing SkyGuard. The comprehensive report includes close-up imagery of the roof, and the corresponding original unannotated photographs are accessible through the client gallery.'}};
+const joinList=a=>a.length<2?(a[0]||''):a.length===2?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+function coverageList(sections){const k=new Set();(sections||[]).forEach(s=>{if(s.type==='top')k.add('top');if(s.type==='photos'&&/side/i.test(s.title))k.add('side');if(s.type==='annotated')k.add(s.kind||(s.mode==='zoom'?'closeup':'elements'))});
+ const n=(sections||[]).filter(s=>s.type==='annotated'&&s.kind==='anomalies').reduce((a,s)=>a+(s.markers||[]).filter(m=>m.photoId).length,0);
+ const o=[];if(k.has('top'))o.push('an overall roof view');if(k.has('side'))o.push('exterior side views');if(k.has('closeup'))o.push('selected roof-surface close-ups');if(k.has('elements'))o.push('visible roof elements');if(k.has('gutters'))o.push('gutter conditions');if(k.has('anomalies'))o.push(n===1?'a documented anomaly':'documented anomalies');
+ return joinList(o.length?o:['roof overviews and selected close-up photographs'])}
+function fillText(t,v){return String(t||'').replace(/\{(\w+)\}/g,(m,k)=>v[k]??'')}
+/* compose a roof-condition sentence from ticked observations */
+function conditionSentence(obs){const a=(obs||[]).filter(Boolean);if(!a.length)return'';const first=/^(aged|weathered|worn)/.test(a[0])?a.shift():'';
+ const lead=first?`The roof appears ${first}`:'The roof shows';const rest=a.slice(0,4),more=a.slice(4);
+ return `${lead}${rest.length?`, with ${joinList(rest)}`:''}.${more.length?` Photographs also show ${joinList(more)}.`:''}`}
 const SECTION_TYPES={
+ top:{t:'Top view',d:'One large overhead photo with a north arrow'},
  photos:{t:'Photo page',d:'1, 2, 4, 6 or 8 labeled photos per page'},
+ closing:{t:'Disclaimer & photo link',d:'Inspection disclosure, thank-you note and a QR code to the photo gallery'},
  annotated:{t:'Annotated roof area',d:'Overview photo with numbered markers + close-ups'},
  compare:{t:'Before / after',d:'Original next to a simulated or thermal image'},
  recs:{t:'Recommendations & options',d:'Maintenance options with price ranges'},
  text:{t:'Text page',d:'A page of notes or explanation'}};
-function newSection(kind){
- const id=uid();
- if(kind==='top')return {id,type:'photos',title:'Top View',layout:'2',items:[{photoId:'',label:''},{photoId:'',label:''}]};
+function newSection(kind,group){
+ const id=uid(),g=group||'';
+ if(kind==='top')return {id,type:'top',title:'Top View',photoId:'',north:{show:true,angle:0}};
+ if(kind==='top2')return {id,type:'photos',title:'Top View',layout:'2',items:[{photoId:'',label:''},{photoId:'',label:''}]};
+ if(KIND_T[kind])return {id,type:'annotated',kind,mode:kind==='closeup'?'zoom':'circles',group:g,title:g?`${g} - ${KIND_T[kind]}`:`Roof ${KIND_T[kind]}`,mainId:'',north:{show:true,angle:0},markers:[]};
+ if(kind==='closing')return {id,type:'closing',title:'Disclaimer and Photo Link'};
  if(kind==='side')return {id,type:'photos',title:'Side Views',layout:'8',items:SIDE_LABELS.map(l=>({photoId:'',label:l}))};
  if(kind==='photos')return {id,type:'photos',title:'Photos',layout:'4',items:[]};
  if(kind==='annotated')return {id,type:'annotated',title:'Roof Area',mainId:'',north:{show:true,angle:0},markers:[]};
@@ -271,8 +307,9 @@ function newSection(kind){
   servicesTitle:'Need any of these services?',servicesText:'For maintenance and repair work, contact a qualified local roofing contractor to verify conditions and provide a site-specific quote.',servicesLabel:'Contractor services',servicesUrl:''};
  return {id,type:'text',title:'Notes',body:''};
 }
-const defaultSections=()=>[newSection('top'),newSection('side'),newSection('recs')];
+const defaultSections=()=>[newSection('top'),newSection('side'),newSection('closing')];
 function sectionPhotoIds(s){const o=[];if(!s)return o;
+ if(s.type==='top'&&s.photoId)o.push(s.photoId);
  if(s.type==='photos')(s.items||[]).forEach(i=>i.photoId&&o.push(i.photoId));
  if(s.type==='annotated'){s.mainId&&o.push(s.mainId);(s.markers||[]).forEach(m=>m.photoId&&o.push(m.photoId))}
  if(s.type==='compare')(s.pairs||[]).forEach(p=>{p.a&&o.push(p.a);p.b&&o.push(p.b)});
@@ -281,6 +318,7 @@ const PER={'1':1,'2':2,'4':4,'6':6,'8':8};
 function sectionPages(s){ // how many PDF pages a section takes
  if(s.type==='photos')return Math.max(1,Math.ceil((s.items||[]).filter(i=>i.photoId).length/(PER[s.layout]||4)));
  if(s.type==='annotated')return Math.max(1,Math.ceil((s.markers||[]).length/4));
+ if(s.type==='closing'||s.type==='top')return 1;
  if(s.type==='compare')return Math.max(1,Math.ceil((s.pairs||[]).filter(p=>p.a||p.b).length/2));
  return 1}
 
@@ -293,6 +331,10 @@ async function imgData(url,maxW,q,aspect){
  bm.close&&bm.close();return {data:cv.toDataURL('image/jpeg',q||.82),w:cv.width,h:cv.height};
 }
 
+const STATES={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming',DC:'District of Columbia'};
+function locFrom(lines){const l=String((lines||[]).slice(-1)[0]||''),m=l.match(/^(.*?),?\s+([A-Z]{2})\b/);return m&&STATES[m[2]]?`${m[1].replace(/,$/,'')}, ${STATES[m[2]]}`:l}
+let qrP=null;
+function qrMatrix(url){return (qrP||=new Promise(res=>{if(window.qrcode)return res(window.qrcode);const sc=document.createElement('script');sc.src=new URL('../portal/qrcode.js',location.href).href;sc.onload=()=>res(window.qrcode);sc.onerror=()=>{qrP=null;res(null)};document.head.appendChild(sc)})).then(Q=>{if(!Q)return null;try{const q=Q(0,'M');q.addData(url);q.make();const n=q.getModuleCount();return{n,dark:(r,c)=>q.isDark(r,c)}}catch(e){return null}})}
 /* rep: {title,number,client,site,inspectionDate,deliveredDate,condition,summary,recommendations,details,findings,photos:[{id,caption,category,thumbUrl,webUrl,origUrl}],sections,coverPhotoId,disclaimer}
    opts: {findings:true, appendix:false, galleryUrl}  onProg(fraction,text) */
 async function buildReportPDF(rep,opts={},onProg=()=>{}){
@@ -302,7 +344,7 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
  const photos=rep.photos||[],byId=Object.fromEntries(photos.map((p,i)=>[p.id,{...p,n:i+1}]));
  const sections=(rep.sections||[]),findings=(opts.findings===false?[]:(rep.findings||[]));
  const siteLines=String(rep.site||'').split('\n').map(s=>s.trim()).filter(Boolean),addr=siteLines.join(', ');
- const dateL=fmtLong(rep.inspectionDate),pilotName=String(rep.pilot||S.pilot||'').split(/\s+[—–-]\s+/)[0]||'';
+ const dateL=fmtLong(rep.inspectionDate),dateS=fmtD(rep.inspectionDate),T=RTEXT[rep.scopeKind]||RTEXT.basic,bName=rep.building||'',pilotName=String(rep.pilot||S.pilot||'').split(/\s+[—–-]\s+/)[0]||'';
  const font=(f,s,c)=>{pdf.setFont('SG'+f,'normal');pdf.setFontSize(s);pdf.setTextColor(c||INK)};
  const text=(s,x,y,o={})=>pdf.text(String(s??''),x,y,{charSpace:o.cs||0,align:o.al||'left'});
  const wrapL=(s,f,size,w)=>{font(f,size);return pdf.splitTextToSize(String(s||''),w)};
@@ -326,12 +368,15 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
   pdf.setFillColor('#ffffff');pdf.rect(0,758,W,34,'F');pdf.setDrawColor(LINE);pdf.setLineWidth(.6);pdf.line(0,758,W,758);
   let bx=24;if(lg){try{const h=46,w=h*logoRatio;pdf.addImage(lg,'PNG',24,16,w,h);bx=24+w+14}catch(e){}}
   font('O7',15,NAVY);text(S.biz.name||'SkyGuard Services LLC',bx,33);font('O4',8,'#5c6675');text('Aerial Inspection & Imaging',bx,46);text('FAA Part 107 Certified',bx,57);
-  font('O7',15,INK);text(title,X1+8,34,{al:'right'});font('O4',8,MUTE);text(sub??[addr,dateL].filter(Boolean).join('  ·  '),X1+8,49,{al:'right'})};
+  font('O7',15,INK);text(title,X1+8,34,{al:'right'});font('O4',8,MUTE);text(sub??[siteLines.join(' | '),dateS].filter(Boolean).join('  ·  '),X1+8,49,{al:'right'})};
  const footers=()=>{const n=pdf.getNumberOfPages();for(let p=1;p<=n;p++){pdf.setPage(p);
   let fx=24;if(lg){try{pdf.addImage(lg,'PNG',24,764,18*logoRatio,18);fx=24+18*logoRatio+8}catch(e){}}
   font('O7',7.5,INK);text(`Aerial imagery by ${S.biz.name||'SkyGuard Services LLC'}`,fx,771);font('O4',7,MUTE);text(`${pilotName?'Pilot: '+pilotName+'  ·  ':''}FAA Part 107 Certified`,fx,781);
-  font('O4',7.5,MUTE);text(addr.slice(0,60),305,776,{al:'center'});font('O7',7.5,INK);text(`Page ${p} of ${n}`,X1+8,776,{al:'right'})}};
+  font('O4',7.5,MUTE);text([siteLines.slice(-1)[0]||'',dateS].filter(Boolean).join('  ·  ').slice(0,70),305,776,{al:'center'});font('O7',7.5,INK);text(`Page ${p} of ${n}`,X1+8,776,{al:'right'})}};
  const card=(x,y,w,h)=>{pdf.setFillColor('#ffffff');pdf.rect(x,y,w,h,'F');pdf.setFillColor(BLUE);pdf.rect(x,y,w,3,'F')};
+ const northArrow=(cx,cyN,ang)=>{const a=(+ang||0)*Math.PI/180,rot=(dx,dy)=>[cx+dx*Math.cos(a)-dy*Math.sin(a),cyN+dx*Math.sin(a)+dy*Math.cos(a)];
+  const tip=rot(0,-22),l=rot(-9,-9),rr=rot(9,-9);pdf.setFillColor(YEL);pdf.setDrawColor('#000');pdf.setLineWidth(.8);pdf.triangle(tip[0],tip[1],l[0],l[1],rr[0],rr[1],'FD');pdf.circle(cx,cyN,10,'FD');font('O7',10,'#000');text('N',cx,cyN+3.6,{al:'center'})};
+ let closingPage=0;
 
  /* count images for progress */
  sections.forEach(s=>sectionPhotoIds(s).forEach(id=>want(id)));findings.forEach(f=>(f.photoIds||[]).forEach(id=>want(id)));
@@ -340,16 +385,12 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
 
  /* ---- page 1: overview ---- */
  chrome(rep.title||'Roof Inspection Report',`Prepared ${fmtLong(rep.deliveredDate||today())}`);
- font('O7',7,BLUE);text('PROPERTY',X0-11,107,{cs:.4});font('O7',17,INK);text(siteLines[0]||rep.title||'',X0-11,126);font('O4',9.5,MUTE);text(siteLines.slice(1).join(', '),X0-11,139);
+ font('O7',7,BLUE);text('PROPERTY',X0-11,107,{cs:.4});font('O7',17,INK);text(siteLines[0]||rep.title||'',X0-11,126);font('O4',9.5,MUTE);text([siteLines.slice(1).join(', '),bName,rep.scopeKind?T.level:''].filter(Boolean).join('  |  '),X0-11,139);
  [['Inspection date',dateL],['Drone pilot',pilotName?pilotName+', FAA Part 107':''],['Aerial imagery',S.biz.name]].filter(r=>r[1]).forEach((r,i)=>{font('O4',7.5,MUTE);text(r[0],350,107+i*14);font('O7',7.5,INK);text(r[1],X1+8,107+i*14,{al:'right'})});
  await coverImg(coverId,X0-11,156,CW+22,308,1800);pdf.setLineWidth(1.4);pdf.rect(X0-11,156,CW+22,308,'S');
  const cy=478,ch=BOT-cy-6,cw2=(CW+22-14)/2;card(X0-11,cy,cw2,ch);card(X0-11+cw2+14,cy,cw2,ch);
  font('O7',11,INK);text('Contents',X0+3,cy+24);pdf.setDrawColor(INK);pdf.setLineWidth(.6);pdf.line(X0+3,cy+31,X0-11+cw2-14,cy+31);
  const sx=X0-11+cw2+14+14,sw=cw2-28;font('O7',11,INK);text('Summary',sx,cy+24);pdf.line(sx,cy+31,sx+sw,cy+31);
- {let y=cy+50;const cd=COND[rep.condition];
-  const block=(h,body,size=7.6,max=99)=>{if(!body)return;font('O7',8.2,INK);text(h,sx,y);y+=11;const ls=wrapL(body,'O4',size,sw).slice(0,max);font('O4',size,'#33363c');ls.forEach(l=>{text(l,sx,y);y+=size*1.32});y+=9};
-  block('Roof Condition'+(cd?' — '+cd.t:''),rep.summary,7.6,9);block('Recommendation',rep.recommendations,7.6,7);
-  const room=Math.max(2,Math.floor((cy+ch-12-y-11)/(6.8*1.32)));block('Inspection Limitations',rep.disclaimer??S.reportDisclaimer,6.8,room)}
 
  /* ---- sections ---- */
  for(const s of sections){
@@ -362,18 +403,42 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
     else{const rows=per/2,cell=(BOT-100)/rows,bw=(CW-30)/2,bh=cell-20;
      for(let j=0;j<chunk.length;j++){const c=j%2,r=Math.floor(j/2),x=X0+c*(bw+30),y=100+r*cell;font('O4',9,INK);text(chunk[j].label||'',x,y+8);await coverImg(chunk[j].photoId,x,y+11,bw,bh,per>=6?900:1100)}}}
   }
+  else if(s.type==='top'){
+   chrome(title);const p=byId[s.photoId];
+   if(p){const im=await getImg(p,2200);if(im){const w=CW+22,h=Math.min(BOT-120,w*im.h/im.w),x=X0-11,y=104+(BOT-104-h)/2-10;pdf.setFillColor('#111');pdf.rect(x,y,w,h,'F');pdf.addImage(im.data,'JPEG',x,y,w,h,undefined,'FAST');pdf.setDrawColor('#000');pdf.setLineWidth(1.2);pdf.rect(x,y,w,h,'S');
+    if(s.north?.show!==false)northArrow(x+w-28,y+h-28,s.north?.angle)}}
+  }
   else if(s.type==='annotated'){
-   const ms=s.markers||[];
-   for(let k=0;k<Math.max(1,ms.length);k+=4){chrome(k?title+' (cont.)':title);
-    const r=await containImg(s.mainId,X0,107,CW,305,2000),chunk=ms.slice(k,k+4);
-    ms.forEach((m,i)=>{if(i<k||i>=k+4)return;const px=r.x+(+m.x||0)*r.w,py=r.y+(+m.y||0)*r.h;
-     pdf.setLineWidth(2.6);pdf.setDrawColor('#000');pdf.circle(px,py,8.4,'S');pdf.setLineWidth(1.8);pdf.setDrawColor(YEL);pdf.circle(px,py,8.4,'S');outlined(String(i+1),px-4,py-11.5,12)});
-    if(s.north?.show!==false&&s.mainId){const cx=X0+CW-26,cyN=107+305-26,a=(+s.north?.angle||0)*Math.PI/180,rot=(dx,dy)=>[cx+dx*Math.cos(a)-dy*Math.sin(a),cyN+dx*Math.sin(a)+dy*Math.cos(a)];
-     const tip=rot(0,-22),l=rot(-9,-9),rr=rot(9,-9);pdf.setFillColor(YEL);pdf.setDrawColor('#000');pdf.setLineWidth(.8);pdf.triangle(tip[0],tip[1],l[0],l[1],rr[0],rr[1],'FD');
-     pdf.circle(cx,cyN,10,'FD');font('O7',10,'#000');text('N',cx,cyN+3.6,{al:'center'})}
-    const bw=241,bh=136,xs=[X0,X1-bw];
-    for(let j=0;j<chunk.length;j++){const m=chunk[j],c=j%2,rr=Math.floor(j/2),x=xs[c],y=430+rr*156;font('O4',9.5,INK);text(m.label||'',x,y-4);
-     await coverImg(m.photoId,x,y,bw,bh,900);outlined(String(k+j+1),x+9,y+16,12)}}
+   const ms=(s.markers||[]),zoom=s.mode==='zoom',per=4;
+   for(let k=0;k<Math.max(1,ms.length);k+=per){chrome(k?title+' (cont.)':title);
+    const r=await containImg(s.mainId,X0,107,CW,305,2000),chunk=ms.slice(k,k+per);
+    chunk.forEach((m,j)=>{if(m.x==null||m.y==null)return;const n=k+j+1;
+     if(zoom){const bx=r.x+(+m.x)*r.w,by=r.y+(+m.y)*r.h,bw2=Math.max(3,(+m.w||.05)*r.w),bh2=Math.max(3,(+m.h||.05)*r.h);
+      pdf.setLineWidth(3.4);pdf.setDrawColor('#000');pdf.rect(bx,by,bw2,bh2,'S');pdf.setLineWidth(2.1);pdf.setDrawColor(YEL);pdf.rect(bx,by,bw2,bh2,'S');if(bw2<8){pdf.setFillColor(YEL);pdf.rect(bx,by,bw2,bh2,'F')}}
+     else{const px=r.x+(+m.x)*r.w,py=r.y+(+m.y)*r.h;pdf.setLineWidth(2.6);pdf.setDrawColor('#000');pdf.circle(px,py,8.4,'S');pdf.setLineWidth(1.8);pdf.setDrawColor(YEL);pdf.circle(px,py,8.4,'S');outlined(String(n),px-4,py-11.5,12)}});
+    if(s.north?.show!==false&&s.mainId)northArrow(X0+CW-26,107+305-26,s.north?.angle);
+    const cells=chunk.length===1?[[X0,430,CW,BOT-430-6]]:chunk.length===2?[[X0,430,(CW-20)/2,210],[X0+(CW+20)/2,430,(CW-20)/2,210]]:[[X0,430,241,136],[X1-241,430,241,136],[X0,586,241,136],[X1-241,586,241,136]];
+    for(let j=0;j<chunk.length;j++){const m=chunk[j],[x,y,bw,bh]=cells[j];font('O4',9.5,INK);text(m.label||'',x,y-4);
+     if(chunk.length===1){const p=byId[m.photoId];if(p){const im=await getImg(p,1800);if(im){const sc=Math.min(bw/im.w,bh/im.h),iw=im.w*sc,ih=im.h*sc;pdf.addImage(im.data,'JPEG',x,y,iw,ih,undefined,'FAST');pdf.setDrawColor('#000');pdf.setLineWidth(.7);pdf.rect(x,y,iw,ih,'S')}}}
+     else await coverImg(m.photoId,x,y,bw,bh,900);
+     outlined(String(k+j+1),x+9,y+16,12)}}
+  }
+  else if(s.type==='closing'){
+   chrome(title);closingPage=pageNo;const x=X0-11,w=CW+22,ix=x+16,iw=w-32,C=rep.closing||{};
+   const secs=[...new Set(sections.map(z=>z.group).filter(Boolean))].map(g=>g.replace(/\s*roof\s*$/i,'').trim().replace(/^(North|South)\s+(East|West)$/i,(m,a,b)=>a+b.toLowerCase()));
+   const vars={b:bName||'the property',d:dateL,biz:S.biz.name||'SkyGuard Services LLC',secs:secs.length?`, including the ${secs.length>2?secs.slice(0,-1).join(', ')+', and '+secs[secs.length-1]:secs.join(' and ')} sections`:''};
+   const parts=[['Inspection Disclosure',fillText(C.disc||T.disc,vars),11],['Basis of reported observations',fillText(C.basis||T.basis,vars),8.6],['Method and limitations',fillText(C.method||T.method,vars),8.6]];
+   const lines=parts.map(([h,b])=>wrapL(b,'O4',7.6,iw));const h1=Math.min(BOT-300,30+lines.reduce((a,l)=>a+l.length*10.2+44,0));
+   let y=100;card(x,y,w,h1);let yy=y+24;
+   parts.forEach(([h],i)=>{if(i){pdf.setDrawColor(LINE);pdf.setLineWidth(.6);pdf.line(ix,yy-6,ix+iw,yy-6);yy+=12}font('O7',i?8.6:11,INK);text(h,ix,yy);yy+=16;font('O4',7.6,'#33363c');lines[i].forEach(l=>{text(l,ix,yy);yy+=10.2});yy+=18});
+   y+=h1+14;const h2=BOT-6-y,cw=(w-14)/2;card(x,y,cw,h2);card(x+cw+14,y,cw,h2);
+   font('O7',10,INK);text(S.biz.name||'SkyGuard Services LLC',x+16,y+26);let ly=y+44;font('O4',7.6,'#33363c');wrapL(fillText(C.thanks||T.thanks,vars),'O4',7.6,cw-32).forEach(l=>{text(l,x+16,ly);ly+=10.2});
+   ly+=14;font('O7',6.8,BLUE);text('INSPECTION',x+16,ly,{cs:.5});ly+=14;font('O7',9.5,INK);text(bName||siteLines[0]||'',x+16,ly);ly+=12;font('O4',8,MUTE);text(rep.locLine||locFrom(siteLines),x+16,ly);
+   const gu=opts.galleryUrl||'';if(gu){const by=Math.min(y+h2-46,ly+18);pdf.setFillColor('#eef3f9');pdf.rect(x+16,by,cw-32,26,'F');pdf.setDrawColor('#d3dfec');pdf.rect(x+16,by,cw-32,26,'S');font('O7',8.4,BLUE);text('Open original photo gallery',x+26,by+16.5);pdf.link(x+16,by,cw-32,26,{url:gu})}
+   const rx=x+cw+14;font('O7',10,INK);text('Photograph access',rx+16,y+26);font('O4',7.6,'#33363c');let ry=y+44;wrapL('Scan the code or open the gallery link to view the original unannotated aerial photographs provided with this inspection.','O4',7.6,cw-32).forEach(l=>{text(l,rx+16,ry);ry+=10.2});
+   if(gu){const q=await qrMatrix(gu);if(q){const size=Math.min(cw-80,h2-(ry-y)-40),qx=rx+(cw-size)/2,qy=ry+10,cs=size/q.n;pdf.setFillColor('#ffffff');pdf.rect(qx-6,qy-6,size+12,size+12,'F');pdf.setFillColor('#000000');
+    for(let r2=0;r2<q.n;r2++)for(let c2=0;c2<q.n;c2++)if(q.dark(r2,c2))pdf.rect(qx+c2*cs,qy+r2*cs,cs+.05,cs+.05,'F');pdf.link(qx,qy,size,size,{url:gu});font('O4',7,MUTE);text('Scan to view photographs',rx+cw/2,qy+size+14,{al:'center'})}}
+   else{font('O4',7.5,MUTE);text('Turn on the client photo link to add the QR code.',rx+16,ry+16)}
   }
   else if(s.type==='compare'){
    const pairs=(s.pairs||[]).filter(p=>p.a||p.b);
@@ -411,7 +476,7 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
    if(s.servicesUrl){const u=/^https?:/.test(s.servicesUrl)?s.servicesUrl:'https://'+s.servicesUrl;linkBox(rx,s.servicesLabel||'Learn more',s.servicesUrl.replace(/^https?:\/\//,''),u)}
   }
   else{chrome(title);let y=110;font('O4',10.5,INK);for(const para of String(s.body||'').split('\n')){if(!para.trim()){y+=8;continue}for(const l of wrapL(para,'O4',10.5,CW)){if(y>BOT-10){chrome(title+' (cont.)');y=110}font('O4',10.5,INK);text(l,X0,y);y+=15}}}
-  sectionStart.push({t:title,a:start,b:pageNo});
+  sectionStart.push({t:title,a:start,b:pageNo,g:s.group||''});
  }
 
  /* ---- findings ---- */
@@ -436,14 +501,21 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
   sectionStart.push({t:'Photo Log',a:start,b:pageNo})}
 
  /* ---- contents on page 1 ---- */
- pdf.setPage(1);{const list=[{t:'Overview',a:1,b:1},...sectionStart];const room=ch-48,step=Math.min(15.5,room/Math.max(1,list.length));let y=cy+50;
-  list.forEach(e=>{font('O4',Math.min(7.6,step*.52),INK);text(pdf.splitTextToSize(e.t,cw2-70)[0],X0+3,y);text(e.a===e.b?String(e.a):`${e.a}–${e.b}`,X0-11+cw2-14,y,{al:'right'});y+=step})}
+ pdf.setPage(1);
+ {const sx=X0-11+cw2+14+14,sw=cw2-28;let y=cy+50;const cd=COND[rep.condition];
+  const block=(h,body,size=7.6,max=99)=>{if(!body)return;font('O7',8.2,INK);text(h,sx,y);y+=11;const ls=wrapL(body,'O4',size,sw).slice(0,max);font('O4',size,'#33363c');ls.forEach(l=>{text(l,sx,y);y+=size*1.32});y+=12};
+  block('Roof condition'+(cd&&!rep.scopeKind?' — '+cd.t:''),rep.condText||rep.summary,7.6,10);
+  if(rep.scopeKind){const gp=closingPage||pdf.getNumberOfPages();block(T.covH,rep.coverage||fillText(T.cov,{list:coverageList(sections),pg:gp}),7.6,8)}
+  else{block('Recommendation',rep.recommendations,7.6,7);const room=Math.max(2,Math.floor((cy+ch-12-y-11)/(6.8*1.32)));block('Inspection Limitations',rep.disclaimer??S.reportDisclaimer,6.8,room)}}
+ {const grouped=[];sectionStart.forEach(e=>{const last=grouped[grouped.length-1];if(e.g&&last&&last.g===e.g){last.b=e.b}else grouped.push({...e,t:e.g||e.t})});
+  const list=[{t:'Overview',a:1,b:1},...grouped];const room=ch-48,step=Math.min(15.5,room/Math.max(1,list.length));let y=cy+50;
+  list.forEach(e=>{font('O4',Math.min(7.6,step*.52),INK);text(pdf.splitTextToSize(e.t,cw2-70)[0],X0+3,y);text(e.a===e.b?String(e.a):`${e.a}-${e.b}`,X0-11+cw2-14,y,{al:'right'});y+=step})}
  footers();
  pdf.setProperties({title:`${rep.title||'Inspection Report'}${addr?' — '+addr:''}`,author:S.biz.name,subject:addr});
  onProg(1,'Done');return pdf.output('blob');
 }
 
-window.SG={esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
+window.SG={LABELS,KIND_T,OBS,RTEXT,coverageList,fillText,conditionSentence,locFrom,esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
  layout,toSVG,renderPages,buildPDF,buildReportPDF,docTitle,docFileName,plainTerms,saveBlob,ready,measureLogo,STAGES,SEV,COND,imgData,SCOPES,scopeOf,scopeForService,scopeDisclaimer,GENERAL_LIMITS,payLinkOf,SECTION_TYPES,newSection,defaultSections,sectionPhotoIds,sectionPages,MARKER_LABELS,
  get S(){return S},setSettings(v){S=mergeSettings(v);return measureLogo()},logoSrc};
 })();
