@@ -1290,9 +1290,9 @@ function drawSecEditor() {
 /* close-up squares: a photo + where to zoom. side = width of the square as a share of the photo width (capped to fit) */
 const aspectOf = p => (p?.w && p?.h ? p.h / p.w : .5625);
 const sideFit = (t, p) => Math.min(t.side ?? 9, 1, 1 / aspectOf(p));
-function tileBg(t) { const p = ctx.photos.find(x => x.id === t.photoId); if (!p) return ""; const ar = aspectOf(p), sd = sideFit(t, p), sy = sd / ar;
+function tileBg(t, raw) { const p = ctx.photos.find(x => x.id === t.photoId); if (!p) return ""; const u = String(p.webUrl || p.thumbUrl || "").replace(/'/g, "%27"); const ar = aspectOf(p), sd = sideFit(t, p), sy = sd / ar;
   const px = sd >= 1 ? 50 : ((t.cx ?? .5) - sd / 2) / (1 - sd) * 100, py = sy >= 1 ? 50 : ((t.cy ?? .5) - sy / 2) / (1 - sy) * 100;
-  return `background-image:url('${esc(p.webUrl || p.thumbUrl)}');background-size:${100 / sd}% auto;background-position:${Math.max(0, Math.min(100, px))}% ${Math.max(0, Math.min(100, py))}%`; }
+  return `background-image:url('${raw ? u : esc(u)}');background-size:${100 / sd}% auto;background-position:${Math.max(0, Math.min(100, px))}% ${Math.max(0, Math.min(100, py))}%`; }
 function cropTile(t0, title, circle) {
   return new Promise(res => { let done = false; const t = { cx: .5, cy: .5, ...t0 };
     const m = modal({ title, wide: true, body: `<div class="crop"><div class="cropview" id="cv"></div><div class="cropside"><div class="sub" style="font-weight:700">Zoom</div><input type="range" id="cz" min="0" max="1" step="0.001"><p class="mini">Drag the photo to center what you want to show. Scroll or use the slider to zoom.</p><button class="btn sm" id="cpPhoto">${ico("img")} Use a different photo</button><button class="btn sm ghost" id="cpFit">Show the whole photo</button>${t0.photoId && t0.cx != null ? `<button class="btn sm danger" id="cpDel" style="margin-top:auto">Empty this square</button>` : ""}</div></div>`,
@@ -1303,7 +1303,7 @@ function cropTile(t0, title, circle) {
         if (t.side == null) t.side = maxS();
         const toZ = sd => 1 - Math.log(sd / minS()) / Math.log(maxS() / minS()), fromZ = v => minS() * Math.pow(maxS() / minS(), 1 - v);
         const clamp = () => { const ar = aspectOf(p()); t.side = Math.max(minS(), Math.min(maxS(), t.side)); const sy = t.side / ar; t.cx = Math.max(t.side / 2, Math.min(1 - t.side / 2, t.cx)); t.cy = Math.max(sy / 2, Math.min(1 - sy / 2, t.cy)); };
-        const draw = () => { clamp(); cv.setAttribute("style", tileBg(t)); cv.innerHTML = circle ? `<i class="tcirc"></i>` : ""; z.value = toZ(t.side); };
+        const draw = () => { clamp(); cv.setAttribute("style", tileBg(t, true)); cv.innerHTML = circle ? `<i class="tcirc"></i>` : ""; z.value = toZ(t.side); };
         draw();
         z.oninput = () => { t.side = fromZ(+z.value); draw(); };
         cv.onwheel = e => { e.preventDefault(); t.side *= e.deltaY > 0 ? 1.12 : 1 / 1.12; draw(); };

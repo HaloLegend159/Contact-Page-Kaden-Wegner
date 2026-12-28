@@ -480,7 +480,7 @@ a.ev{text-decoration:none;display:block}
 .tcell span{display:flex;flex-direction:column;align-items:center;font-size:28px;line-height:1;gap:6px}.tcell small{font-size:12px}
 .tcirc{position:absolute;left:50%;top:50%;width:54%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid #FFED00;border-radius:50%;pointer-events:none}
 .crop{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:16px;align-items:start}
-.cropview{position:relative;aspect-ratio:1;max-height:62vh;width:100%;border-radius:8px;background:#111;background-repeat:no-repeat;cursor:grab;touch-action:none;user-select:none}
+.cropview{position:relative;aspect-ratio:1;width:min(100%,62vh);margin:0 auto;border-radius:8px;background:#111;background-repeat:no-repeat;cursor:grab;touch-action:none;user-select:none}
 .cropview.grab{cursor:grabbing}
 .cropside{display:flex;flex-direction:column;gap:10px;min-height:100%}
 .cropside input[type=range]{width:100%}
