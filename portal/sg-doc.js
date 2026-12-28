@@ -358,7 +358,7 @@ function qrMatrix(url){return (qrP||=new Promise(res=>{if(window.qrcode)return r
 const bmCache=new Map();
 async function bitmapOf(url){if(bmCache.has(url))return bmCache.get(url);const pr=(async()=>{const r=await corsFetch(url);if(!r.ok)throw new Error('img '+r.status);return createImageBitmap(await r.blob())})();bmCache.set(url,pr);pr.catch(()=>bmCache.delete(url));return pr}
 /* a square close-up cut out of a photo around (cx,cy) — side is a fraction of the photo width */
-async function cropData(url,cx,cy,side,outW=420){const bm=await bitmapOf(url),s=Math.max(8,side*bm.width),sx=Math.min(bm.width-s,Math.max(0,cx*bm.width-s/2)),sy=Math.min(bm.height-s,Math.max(0,cy*bm.height-s/2));
+async function cropData(url,cx,cy,side,outW=420){const bm=await bitmapOf(url),s=Math.max(8,Math.min((side??9)*bm.width,bm.width,bm.height)),sx=Math.min(bm.width-s,Math.max(0,cx*bm.width-s/2)),sy=Math.min(bm.height-s,Math.max(0,cy*bm.height-s/2));
  const cv=document.createElement('canvas');cv.width=cv.height=outW;const cx2=cv.getContext('2d');cx2.imageSmoothingQuality='high';cx2.drawImage(bm,sx,sy,s,s,0,0,outW,outW);
  return {data:cv.toDataURL('image/jpeg',.85),ox:(cx*bm.width-sx)/s,oy:(cy*bm.height-sy)/s,scale:bm.width/s}}
 /* rep: {title,number,client,site,inspectionDate,deliveredDate,condition,summary,recommendations,details,findings,photos:[{id,caption,category,thumbUrl,webUrl,origUrl}],sections,coverPhotoId,disclaimer}
@@ -447,13 +447,15 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
    chrome(title);let y=104;if(s.caption){font('O4',8.5,MUTE);text(s.caption,X0,y+4);y+=12}
    const r=await containImg(s.photoId,X0,y,CW,318,2000),hs=(s.hits||[]),R0=(+s.r||.018)*r.w;
    pdf.setDrawColor(YEL);pdf.setLineWidth(1.4);hs.forEach(h=>pdf.circle(r.x+h.x*r.w,r.y+h.y*r.h,R0,'S'));
-   const own=(s.tiles||[]).filter(t=>byId[t.photoId]).slice(0,10);
-   if(own.length){const cols=own.length<=8?4:5,ty=y+318+28,tw=CW/cols,rows=Math.ceil(own.length/cols),th=Math.min(tw,(BOT-ty-10)/rows);
+   const N=+s.tileN||8,own=(s.tiles||[]).slice(0,N),useOwn=own.some(t=>t&&byId[t.photoId]);
+   if(useOwn){const cols=N<=8?Math.min(4,N):5,ty=y+318+28,tw=CW/cols,rows=Math.ceil(N/cols),th=Math.min(tw,(BOT-ty-10)/rows);
     pdf.setFillColor('#000');pdf.rect(X0-3,ty-3,CW+6,rows*th+6,'F');
-    for(let i=0;i<own.length;i++){const x=X0+(i%cols)*tw,yy=ty+Math.floor(i/cols)*th;await coverImg(own[i].photoId,x+1.5,yy+1.5,tw-3,th-3,600);
+    for(let i=0;i<N;i++){const t=own[i],x=X0+(i%cols)*tw,yy=ty+Math.floor(i/cols)*th,p=t&&byId[t.photoId];
+     if(!p){pdf.setFillColor('#2a2a2a');pdf.rect(x+1.5,yy+1.5,tw-3,th-3,'F');continue}
+     try{const c=await cropData(p.webUrl||p.origUrl,t.cx??.5,t.cy??.5,t.side??9,500);const iw=tw-3,ih=th-3,sq=Math.min(iw,ih);pdf.addImage(c.data,'JPEG',x+1.5+(iw-sq)/2,yy+1.5+(ih-sq)/2,sq,sq,undefined,'FAST')}catch(e){failed++;pdf.setFillColor('#2a2a2a');pdf.rect(x+1.5,yy+1.5,tw-3,th-3,'F')}
      if(s.tileCircle!==false){pdf.setDrawColor(YEL);pdf.setLineWidth(2);pdf.circle(x+tw/2,yy+th/2,Math.min(tw,th)*.27,'S')}
-     if(own[i].label){font('O7',7,'#fff');text(own[i].label,x+5,yy+th-6)}}}
-   const tiles=own.length?[]:hs.slice(0,10);if(tiles.length){const p=byId[s.photoId],ty=y+318+28,tw=CW/5,th=tw,rows=Math.ceil(tiles.length/5);
+     done++;onProg(Math.min(.97,done/Math.max(1,total)),'Cutting close-ups')}}
+   const tiles=useOwn?[]:hs.slice(0,10);if(tiles.length){const p=byId[s.photoId],ty=y+318+28,tw=CW/5,th=tw,rows=Math.ceil(tiles.length/5);
     pdf.setFillColor('#000');pdf.rect(X0-3,ty-3,CW+6,rows*th+6,'F');
     for(let i=0;i<tiles.length;i++){const h=tiles[i],x=X0+(i%5)*tw,yy=ty+Math.floor(i/5)*th,side=(+s.r||.018)*2*(+s.zoom||2.6);
      try{const c=await cropData(p.webUrl||p.origUrl,h.x,h.y,side,360);pdf.addImage(c.data,'JPEG',x+1.5,yy+1.5,tw-3,th-3,undefined,'FAST');
