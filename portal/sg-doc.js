@@ -358,9 +358,14 @@ function qrMatrix(url){return (qrP||=new Promise(res=>{if(window.qrcode)return r
 const bmCache=new Map();
 async function bitmapOf(url){if(bmCache.has(url))return bmCache.get(url);const pr=(async()=>{const r=await corsFetch(url);if(!r.ok)throw new Error('img '+r.status);return createImageBitmap(await r.blob())})();bmCache.set(url,pr);pr.catch(()=>bmCache.delete(url));return pr}
 /* a square close-up cut out of a photo around (cx,cy) — side is a fraction of the photo width */
-async function cropData(url,cx,cy,side,outW=420){const bm=await bitmapOf(url),s=Math.max(8,Math.min((side??9)*bm.width,bm.width,bm.height)),sx=Math.min(bm.width-s,Math.max(0,cx*bm.width-s/2)),sy=Math.min(bm.height-s,Math.max(0,cy*bm.height-s/2));
- const cv=document.createElement('canvas');cv.width=cv.height=outW;const cx2=cv.getContext('2d');cx2.imageSmoothingQuality='high';cx2.drawImage(bm,sx,sy,s,s,0,0,outW,outW);
- return {data:cv.toDataURL('image/jpeg',.85),ox:(cx*bm.width-sx)/s,oy:(cy*bm.height-sy)/s,scale:bm.width/s}}
+async function cropData(url,cx,cy,side,outW=420,aspect=1){const bm=await bitmapOf(url);let sw=Math.max(8,(side??9)*bm.width),sh=sw/aspect;
+ if(sh>bm.height){sh=bm.height;sw=sh*aspect}if(sw>bm.width){sw=bm.width;sh=sw/aspect}
+ const sx=Math.min(bm.width-sw,Math.max(0,cx*bm.width-sw/2)),sy=Math.min(bm.height-sh,Math.max(0,cy*bm.height-sh/2));
+ const cv=document.createElement('canvas');cv.width=outW;cv.height=Math.round(outW/aspect);const cx2=cv.getContext('2d');cx2.imageSmoothingQuality='high';cx2.drawImage(bm,sx,sy,sw,sh,0,0,cv.width,cv.height);
+ return {data:cv.toDataURL('image/jpeg',.85),ox:(cx*bm.width-sx)/sw,oy:(cy*bm.height-sy)/sh,scale:bm.width/sw}}
+/* shape (width ÷ height) of the close-up box for marker i on an annotated page — the editor uses the same numbers */
+function markerBoxAspect(s,i){const per=s.kind==='metals'?10:4,n=Math.min(per,(s.markers||[]).length-Math.floor(i/per)*per);
+ if(s.kind==='metals'){const tw=542/5;return (tw-4)/Math.round(tw*.82)}return n===1?542/308:n===2?261/210:241/136}
 /* rep: {title,number,client,site,inspectionDate,deliveredDate,condition,summary,recommendations,details,findings,photos:[{id,caption,category,thumbUrl,webUrl,origUrl}],sections,coverPhotoId,disclaimer}
    opts: {findings:true, appendix:false, galleryUrl}  onProg(fraction,text) */
 async function buildReportPDF(rep,opts={},onProg=()=>{}){
@@ -403,6 +408,9 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
  const northArrow=(cx,cyN,ang)=>{const a=(+ang||0)*Math.PI/180,rot=(dx,dy)=>[cx+dx*Math.cos(a)-dy*Math.sin(a),cyN+dx*Math.sin(a)+dy*Math.cos(a)];
   const tip=rot(0,-22),l=rot(-9,-9),rr=rot(9,-9);pdf.setFillColor(YEL);pdf.setDrawColor('#000');pdf.setLineWidth(.8);pdf.triangle(tip[0],tip[1],l[0],l[1],rr[0],rr[1],'FD');pdf.circle(cx,cyN,10,'FD');font('O7',10,'#000');text('N',cx,cyN+3.6,{al:'center'})};
  let closingPage=0;
+ const cropBox=async(m,x,y,w,h)=>{const p=byId[m.photoId],c=m.crop||{};pdf.setFillColor('#2a2a2a');pdf.rect(x,y,w,h,'F');
+  try{const d=await cropData(p.webUrl||p.origUrl,c.cx??.5,c.cy??.5,c.side??9,Math.min(1400,Math.round(w*3)),w/h);pdf.addImage(d.data,'JPEG',x,y,w,h,undefined,'FAST')}catch(e){failed++}
+  done++;onProg(Math.min(.97,done/Math.max(1,total)),'Preparing photos');pdf.setDrawColor('#000');pdf.setLineWidth(.7);pdf.rect(x,y,w,h,'S')};
 
  /* count images for progress */
  sections.forEach(s=>sectionPhotoIds(s).forEach(id=>want(id)));findings.forEach(f=>(f.photoIds||[]).forEach(id=>want(id)));
@@ -470,7 +478,7 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
     if(s.north?.show!==false&&s.mainId)northArrow(X0+CW-26,104+330-26,s.north?.angle);
     const tw=CW/5,th=Math.round(tw*.82),gy=104+330+36;
     for(let j=0;j<chunk.length;j++){const m=chunk[j],c=j%5,rr=Math.floor(j/5),x=X0+c*tw,y=gy+rr*(th+26);font('O4',7.4,INK);text(pdf.splitTextToSize(m.label||'',tw-6)[0]||'',x+2,y-4);
-     await coverImg(m.photoId,x+2,y,tw-4,th,700);outlined(String(k+j+1),x+7,y+12,10)}}
+     if(m.crop&&byId[m.photoId])await cropBox(m,x+2,y,tw-4,th);else await coverImg(m.photoId,x+2,y,tw-4,th,700);outlined(String(k+j+1),x+7,y+12,10)}}
   }
   else if(s.type==='annotated'){
    const ms=(s.markers||[]),zoom=s.mode==='zoom',per=4;
@@ -483,7 +491,8 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
     if(s.north?.show!==false&&s.mainId)northArrow(X0+CW-26,107+305-26,s.north?.angle);
     const cells=chunk.length===1?[[X0,430,CW,BOT-430-6]]:chunk.length===2?[[X0,430,(CW-20)/2,210],[X0+(CW+20)/2,430,(CW-20)/2,210]]:[[X0,430,241,136],[X1-241,430,241,136],[X0,586,241,136],[X1-241,586,241,136]];
     for(let j=0;j<chunk.length;j++){const m=chunk[j],[x,y,bw,bh]=cells[j];font('O4',9.5,INK);text(m.label||'',x,y-4);
-     if(chunk.length===1){const p=byId[m.photoId];if(p){const im=await getImg(p,1800);if(im){const sc=Math.min(bw/im.w,bh/im.h),iw=im.w*sc,ih=im.h*sc;pdf.addImage(im.data,'JPEG',x,y,iw,ih,undefined,'FAST');pdf.setDrawColor('#000');pdf.setLineWidth(.7);pdf.rect(x,y,iw,ih,'S')}}}
+     if(m.crop&&byId[m.photoId])await cropBox(m,x,y,bw,bh);
+     else if(chunk.length===1){const p=byId[m.photoId];if(p){const im=await getImg(p,1800);if(im){const sc=Math.min(bw/im.w,bh/im.h),iw=im.w*sc,ih=im.h*sc;pdf.addImage(im.data,'JPEG',x,y,iw,ih,undefined,'FAST');pdf.setDrawColor('#000');pdf.setLineWidth(.7);pdf.rect(x,y,iw,ih,'S')}}}
      else await coverImg(m.photoId,x,y,bw,bh,900);
      outlined(String(k+j+1),x+9,y+16,12)}}
   }
@@ -580,7 +589,7 @@ async function buildReportPDF(rep,opts={},onProg=()=>{}){
  onProg(1,failed?`Done — ${failed} photo${failed>1?'s':''} couldn’t load`:'Done');const out=pdf.output('blob');out.failed=failed;return out;
 }
 
-window.SG={SIDE_RES,SLOPES,cropData,LABELS,KIND_T,OBS,RTEXT,coverageList,fillText,conditionSentence,locFrom,esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
+window.SG={markerBoxAspect,SIDE_RES,SLOPES,cropData,LABELS,KIND_T,OBS,RTEXT,coverageList,fillText,conditionSentence,locFrom,esc,r2,money,num2,qtyFmt,iso,today,addDays,fmtD,fmtLong,mdy,uid,token,clone,DEFAULTS,mergeSettings,fixDoc,calc,statusOf,LBL,payTotal,
  layout,toSVG,renderPages,buildPDF,buildReportPDF,docTitle,docFileName,plainTerms,saveBlob,ready,measureLogo,STAGES,SEV,COND,imgData,SCOPES,scopeOf,scopeForService,scopeDisclaimer,GENERAL_LIMITS,payLinkOf,SECTION_TYPES,newSection,defaultSections,sectionPhotoIds,sectionPages,MARKER_LABELS,
  get S(){return S},setSettings(v){S=mergeSettings(v);return measureLogo()},logoSrc};
 })();
