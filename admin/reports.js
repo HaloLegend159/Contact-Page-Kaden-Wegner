@@ -225,17 +225,21 @@ function drawHeadBits() {
   const v = $("#rView"); if (v) v.hidden = !R.shared;
 }
 const setState = t => { const s = $("#rState"); if (s) s.textContent = t; };
+let unsaved = false;
 const saveRep = debounce(async () => {
   if (!ctx) return; const R = ctx.R; R.updatedAt = Date.now();
-  try { setState("Saving…"); await fb.put("reports/" + R.id, R); const i = state.reports.findIndex(x => x.id === R.id); if (i >= 0) state.reports[i] = clone(R); setState("Saved"); }
-  catch (e) { setState("Not saved — check connection"); }
+  try { setState("Saving…"); await fb.put("reports/" + R.id, R); const i = state.reports.findIndex(x => x.id === R.id); if (i >= 0) state.reports[i] = clone(R); if (ctx?.R === R) { unsaved = false; setState("Saved"); } }
+  catch (e) { console.error("Report save failed", e); setState("Not saved — " + (e?.code === "unavailable" || !navigator.onLine ? "check connection" : "couldn’t save this change")); if (!window._saveWarned) { window._saveWarned = 1; toast("A report change didn’t save — please don’t refresh yet and send Claude a screenshot"); } }
 }, 700);
+/* refreshing or closing right after a change: save straight away and warn if it hasn't finished */
+window.addEventListener("beforeunload", e => { if (!ctx || !unsaved) return; saveRep.flush(); e.preventDefault(); e.returnValue = ""; });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && ctx && unsaved) saveRep.flush(); });
 const publishSoon = debounce(async () => {
   if (!ctx || !ctx.R.shared) return;
   try { if (isLocked(ctx.R) && (ctx.R.published || ctx.R.photosShared)) await preparePreview(true); if (!ctx) return; await publishReport(ctx.R, ctx.photos); ctx.R.publishedAt = Date.now(); saveRep(); const ps = $("#pubState"); if (ps) ps.textContent = "Client page updated just now"; }
   catch (e) { if (e.code === "too-big") toast("Too many photos to show on one client page — hide some, or split the report"); else toast("Couldn’t update the client page — check your connection"); }
 }, 2500);
-function change(pub = true) { if (ctx?.R) syncSections(ctx.R); setState("Unsaved changes…"); saveRep(); if (pub && ctx?.R.shared) publishSoon(); }
+function change(pub = true) { if (ctx?.R) syncSections(ctx.R); unsaved = true; setState("Unsaved changes…"); saveRep(); if (pub && ctx?.R.shared) publishSoon(); }
 
 async function setStage(i) {
   const R = ctx.R; if (i === R.stage) return;
