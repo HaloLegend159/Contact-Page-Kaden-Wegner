@@ -173,19 +173,23 @@ export function plan(photos, opts = {}) {
   // which way the front of the house faces (residential): where the first wide angled shot was taken from, unless set
   let front = opts.front != null && opts.front !== "auto" ? DIRS.indexOf(opts.front) * 45 : null;
   const sorted = [...P].sort((a, b) => a.t - b.t || String(a.p.name).localeCompare(String(b.p.name), undefined, { numeric: true }));
-  if (front == null) { const c = centers[0], first = sorted.find(q => !q.roof && !q.nadir && q.x != null); front = first && c ? bearing(first.x - c.x, first.y - c.y) : null; }
+  // the front: a side-view photo you picked as the front, otherwise the first angled shot of the flight
+  let frontQ = opts.frontPhoto ? P.find(q => q.p.id === opts.frontPhoto && q.x != null) : null;
+  if (front == null) { const c = centers[0]; frontQ = frontQ || sorted.find(q => !q.roof && !q.nadir && q.x != null); front = frontQ && c ? bearing(frontQ.x - c.x, frontQ.y - c.y) : null; } else frontQ = null;
   const out = new Map(), why = new Map(), C = (q, cat, w) => { out.set(q.p.id, cat); why.set(q.p.id, w); };
   const bpre = q => { const n = bName(bldOf(q)); return n ? n + SEP : ""; };
   const relOf = q => { const c = centers[bldOf(q)]; if (q.tx == null || !c) return null; return bearing(q.tx - c.x, q.ty - c.y); };
   const angled = q => isFinite(q.g.pitch) && q.g.pitch > -75 && isFinite(q.g.yaw);
-  const faceOf = q => { if (angled(q)) return (q.g.yaw + 180 + 360) % 360; const c = centers[bldOf(q)]; if (q.x == null || !c) return null; return bearing(q.x - c.x, q.y - c.y); };
-  const howFound = q => angled(q) ? `camera looking ${dirName((q.g.yaw + 360) % 360)}, so this side faces ${dirName(faceOf(q))}` : `taken over the ${dirName(faceOf(q))} side of the roof`;
+  const faceOf = q => { if (q.face != null) return q.face; if (angled(q)) return (q.g.yaw + 180 + 360) % 360; const c = centers[bldOf(q)]; if (q.x == null || !c) return null; return bearing(q.x - c.x, q.y - c.y); };
+  const howFound = q => q.faceWhy ? q.faceWhy : angled(q) ? `camera looking ${dirName((q.g.yaw + 360) % 360)}, so this side faces ${dirName(faceOf(q))}` : `taken over the ${dirName(faceOf(q))} side of the roof`;
   const slopeName = q => { const b = faceOf(q); if (b == null || front == null) return null; const rel = (b - front + 360) % 360; return rel < 45 || rel >= 315 ? "Front Slope" : rel < 135 ? "Left Slope" : rel < 225 ? "Rear Slope" : "Right Slope"; };
   const roofSec = q => { const b = faceOf(q); return b == null ? null : `${dirName(b)} Roof`; };
   // wide shots straight down: the one showing the most roof near the middle is the top view
   const wideNadir = P.filter(q => !q.roof && q.nadir), slopeShots = P.filter(q => !q.roof && q.f.gray > .68 && !(q.f.sky > .12)), topCands = wideNadir.filter(q => !slopeShots.includes(q));
   const tops = new Map(); topCands.forEach(q => { const i = bldOf(q), cur = tops.get(i), c = centers[i], dist = q.x != null && c ? Math.hypot(q.x - c.x, q.y - c.y) : 0, sc = q.f.gray - dist / 200; if (!cur || sc > cur.sc) tops.set(i, { q, sc }); });
   const topSet = new Set([...tops.values()].map(v => v.q));
+  // the top view is normally flown right over the middle of the house: use it as the centre
+  if (res) { const tq = [...topSet][0]; if (tq && tq.x != null) centers[0] = { x: tq.x, y: tq.y }; }
   // 1) what kind of photo each one is, from the rules
   for (const q of P) {
     if (topSet.has(q)) { q.kind = "top"; q.why = "Straight down, whole roof in view"; continue; }
@@ -202,6 +206,23 @@ export function plan(photos, opts = {}) {
   let changed = 0;
   if (opts.matcher) for (const q of P) { const m = opts.matcher.match(q.f, q.g.pitch); if (!m || m.kind === q.kind) continue;
     const big = opts.matcher.size >= 100; if (m.share >= (big ? .62 : .7) && m.n >= (big ? 4 : 5) && !(q.kind === "top" && m.kind === "overview")) { q.why = `Matched ${m.n} of 7 similar photos from your other jobs (${KIND_LABEL[m.kind]}) — the rules said ${KIND_LABEL[q.kind]}`; q.kind = m.kind; q.matched = 1; changed++; } }
+  // 3b) which side of the roof each roof photo is on
+  //  - vents, pipes and other details: the spot the camera was aimed at, compared with the middle of the house (you circle around them, so the camera direction says little)
+  //  - shingle photos: the direction the camera faced; then photos taken in one quick run (same way, seconds apart) share a side, so a stray one follows the rest
+  const tgtB = q => { const c = centers[bldOf(q)]; if (q.tx == null || !c) return null; const d = Math.hypot(q.tx - c.x, q.ty - c.y); return { b: bearing(q.tx - c.x, q.ty - c.y), d }; };
+  const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+  const roofKinds = new Set(["slope", "closeup", "square"]);
+  for (const q of P) { if (q.kind !== "metals" && q.kind !== "flashing") continue; const t = tgtB(q); if (!t) continue;
+    q.face = t.b; q.faceWhy = `aimed at the ${dirName(t.b)} part of the roof`; if (t.d < 2.5) q.check = "Aimed close to the middle of the roof — check which side it's on"; }
+  const seq = P.filter(q => roofKinds.has(q.kind) && q.t && faceOf(q) != null).sort((a, b) => a.t - b.t), runs = [];
+  for (const q of seq) { const r = runs[runs.length - 1], last = r && r[r.length - 1];
+    if (last && q.t - last.t <= 25000 && (!angled(q) || !angled(last) || angDiff(q.g.yaw, last.g.yaw) <= 35)) r.push(q); else runs.push([q]); }
+  for (const r of runs) { if (r.length < 2) continue; const votes = {}; r.forEach(q => { const sl = slopeName(q) || "?"; votes[sl] = (votes[sl] || 0) + 1; });
+    const [top, n] = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]; if (top === "?") continue;
+    if (n / r.length >= .6) { const ref = r.find(q => slopeName(q) === top), f = faceOf(ref); r.forEach(q => { if (slopeName(q) !== top) { q.face = f; q.faceWhy = `taken in the same quick run as ${n} other ${top} photos`; } }); }
+    else r.forEach(q => q.check = "Photos taken around this one point different ways — check which side it's on"); }
+  // shingle photos where the camera direction and the aim point disagree a lot
+  for (const q of seq) { const t = tgtB(q); if (t && t.d > 4 && angled(q) && !q.check && q.face == null && angDiff(t.b, faceOf(q)) > 110) q.check = "Camera direction and position point to different sides — check which side it's on"; }
   // 3) test squares vs close-ups: on each slope, the wider shots are the test-area photos and the tight ones are the close-ups.
   //    "Wider" is judged by how much roof fits in the frame: height ÷ lens zoom when the drone saved them, otherwise the number of shingle rows in the picture.
   // split into a wide group and a tight group (Otsu's method on the log scale: the cut that keeps each group tightest)
@@ -253,5 +274,6 @@ export function plan(photos, opts = {}) {
   const rank = c => { const l = c.split(SEP).pop(); if (/Elements/.test(l) && /Slope/.test(c)) return 10 + ["Front Slope", "Right Slope", "Rear Slope", "Left Slope"].findIndex(x => c.includes(x)) + .3; const i = ["Top View", "Overview", "Overviews", "Side Views"].indexOf(l); if (i >= 0) return i; const sl = ["Front Slope", "Right Slope", "Rear Slope", "Left Slope"].findIndex(x => c.includes(x)); if (sl >= 0) return 10 + sl + (/Test Square/.test(c) ? .1 : /Close/.test(c) ? .2 : 0); if (/Roof Metals/.test(c)) return 20; if (/Other/.test(c)) return 30; return 15; };
   const cats = [...byCat.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true }));
   cats.forEach(c => byCat.get(c).forEach(q => order.push(q.p.id)));
-  return { changed, cats: cats.map(c => ({ cat: c, ids: byCat.get(c).map(q => q.p.id) })), order, why, front: front == null ? null : dirName(front), geoCount: withGeo.length, buildings: multi ? centers.length : 1 };
+  const checks = new Map(P.filter(q => q.check && out.has(q.p.id) && /Slope|Roof/.test(out.get(q.p.id))).map(q => [q.p.id, q.check]));
+  return { frontId: frontQ?.p.id || null, checks, changed, cats: cats.map(c => ({ cat: c, ids: byCat.get(c).map(q => q.p.id) })), order, why, front: front == null ? null : dirName(front), geoCount: withGeo.length, buildings: multi ? centers.length : 1 };
 }

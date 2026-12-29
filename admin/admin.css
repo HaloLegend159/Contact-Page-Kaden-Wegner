@@ -507,3 +507,6 @@ a.ev{text-decoration:none;display:block}
 .lvkeep{display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px;font-weight:500}.lvkeep input{width:auto;min-height:0;margin:0}.lvkeep label{cursor:pointer}
 .asp{padding:0;border:2px solid transparent;border-radius:6px;background:none;cursor:pointer;line-height:0}.asp:hover{border-color:var(--accent)}.asp.you{border-color:#e0a100}
 .asth .more{border:1px solid var(--line);background:#fff;border-radius:6px;height:48px;padding:0 10px;font-weight:600;cursor:pointer}
+.aschk{border-color:#e0a100;background:#fff8e6}.aschk .ash{flex-wrap:wrap}.aschk small{flex-basis:100%;font-size:12px}
+.asfront{border-color:#1a5fd0;background:#f2f7ff}.asfront .ash{flex-wrap:wrap}.asfront small{flex-basis:100%;font-size:12px;color:#445}
+.asp{position:relative}.asp.front{border-color:#1a5fd0}.asp em{position:absolute;left:3px;bottom:3px;background:#1a5fd0;color:#fff;font-style:normal;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;line-height:1.4}
