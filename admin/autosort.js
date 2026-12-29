@@ -107,7 +107,9 @@ export function plan(photos, opts = {}) {
   const centers = groups.map(gr => gr.length ? { x: median(gr.map(q => q.tx)), y: median(gr.map(q => q.ty)) } : { x: 0, y: 0 });
   // a straight-down shot with the whole roof in it marks the middle of the house better than the close-ups do
   const wideDown = P.filter(q => !q.roof && q.nadir && q.x != null && q.f.gray <= .68);
-  if (res && wideDown.length) { const best = wideDown.reduce((a, b) => (b.f.gray > a.f.gray ? b : a)); centers[0] = { x: best.x, y: best.y }; }
+  const roofDown = P.filter(q => q.roof && q.nadir && q.x != null), span = a => a.length ? Math.max(...a) - Math.min(...a) : 0, mid = a => (Math.min(...a) + Math.max(...a)) / 2;
+  if (res && roofDown.length >= 4 && Math.max(span(roofDown.map(q => q.x)), span(roofDown.map(q => q.y))) > 6) centers[0] = { x: mid(roofDown.map(q => q.x)), y: mid(roofDown.map(q => q.y)) };
+  else if (res && wideDown.length) { const best = wideDown.reduce((a, b) => (b.f.gray > a.f.gray ? b : a)); centers[0] = { x: best.x, y: best.y }; }
   const multi = !res && centers.length > 1;
   const bldOf = q => { if (!multi || q.tx == null) return 0; let bi = 0, bd = 1e9; centers.forEach((c, i) => { const d = Math.hypot(c.x - q.tx, c.y - q.ty); if (d < bd) { bd = d; bi = i; } }); return bi; };
   const bName = i => res ? "" : multi ? `Building ${i + 1}` : (opts.buildingName || "Main Building");
@@ -118,8 +120,11 @@ export function plan(photos, opts = {}) {
   const out = new Map(), why = new Map(), C = (q, cat, w) => { out.set(q.p.id, cat); why.set(q.p.id, w); };
   const bpre = q => { const n = bName(bldOf(q)); return n ? n + SEP : ""; };
   const relOf = q => { const c = centers[bldOf(q)]; if (q.tx == null || !c) return null; return bearing(q.tx - c.x, q.ty - c.y); };
-  const slopeName = q => { const b = relOf(q); if (b == null || front == null) return null; const rel = (b - front + 360) % 360; return rel < 45 || rel >= 315 ? "Front Slope" : rel < 135 ? "Left Slope" : rel < 225 ? "Rear Slope" : "Right Slope"; };
-  const roofSec = q => { const b = relOf(q); return b == null ? null : `${dirName(b)} Roof`; };
+  const angled = q => isFinite(q.g.pitch) && q.g.pitch > -75 && isFinite(q.g.yaw);
+  const faceOf = q => { if (angled(q)) return (q.g.yaw + 180 + 360) % 360; const c = centers[bldOf(q)]; if (q.x == null || !c) return null; return bearing(q.x - c.x, q.y - c.y); };
+  const howFound = q => angled(q) ? `camera looking ${dirName((q.g.yaw + 360) % 360)}, so this side faces ${dirName(faceOf(q))}` : `taken over the ${dirName(faceOf(q))} side of the roof`;
+  const slopeName = q => { const b = faceOf(q); if (b == null || front == null) return null; const rel = (b - front + 360) % 360; return rel < 45 || rel >= 315 ? "Front Slope" : rel < 135 ? "Left Slope" : rel < 225 ? "Rear Slope" : "Right Slope"; };
+  const roofSec = q => { const b = faceOf(q); return b == null ? null : `${dirName(b)} Roof`; };
   // wide shots straight down: the one showing the most roof near the middle is the top view
   const wideNadir = P.filter(q => !q.roof && q.nadir), slopeShots = P.filter(q => !q.roof && q.f.gray > .68 && !(q.f.sky > .12)), topCands = wideNadir.filter(q => !slopeShots.includes(q));
   const tops = new Map(); topCands.forEach(q => { const i = bldOf(q), cur = tops.get(i), c = centers[i], dist = q.x != null && c ? Math.hypot(q.x - c.x, q.y - c.y) : 0, sc = q.f.gray - dist / 200; if (!cur || sc > cur.sc) tops.set(i, { q, sc }); });
@@ -133,7 +138,7 @@ export function plan(photos, opts = {}) {
     if (q.metal) { if (res) C(q, "Roof Metals", "Vent, pipe, skylight or flashing found"); else { const s = roofSec(q); C(q, pre + (s ? s + SEP : "") + "Elements", "Vent, pipe, skylight or flashing found"); } continue; }
     if (q.roof && !q.nadir && q.f.sky > .04 && res) { C(q, "Other Details", "Close angled shot (trim, siding or edge)"); continue; }
     // roof close-ups and slope photos
-    if (res) { const s = slopeName(q); const isSlope = slopeShots.includes(q); if (s) C(q, isSlope ? s : s + SEP + "Close-ups", isSlope ? "Roof slope from above" : "Shingle close-up"); else C(q, isSlope ? "Roof Slopes (pick a side)" : "Roof Close-ups", isSlope ? "Roof slope from above — no flight data to tell which side" : "Shingle close-up — no flight data to tell which slope"); }
+    if (res) { const s = slopeName(q); const isSlope = slopeShots.includes(q); if (s) C(q, isSlope ? s : s + SEP + "Close-ups", (isSlope ? "Roof slope" : "Shingle close-up") + " — " + howFound(q)); else C(q, isSlope ? "Roof Slopes (pick a side)" : "Roof Close-ups", isSlope ? "Roof slope from above — no flight data to tell which side" : "Shingle close-up — no flight data to tell which slope"); }
     else { const s = roofSec(q); C(q, pre + (s ? s + SEP : "Roof" + SEP) + (slopeShots.includes(q) ? "Overview" : "Close up Sequences"), "Roof close-up"); }
   }
   // order: categories in report order; side views one per direction first
