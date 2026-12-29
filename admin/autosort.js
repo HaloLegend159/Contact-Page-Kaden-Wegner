@@ -275,5 +275,14 @@ export function plan(photos, opts = {}) {
   const cats = [...byCat.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true }));
   cats.forEach(c => byCat.get(c).forEach(q => order.push(q.p.id)));
   const checks = new Map(P.filter(q => q.check && out.has(q.p.id) && /Slope|Roof/.test(out.get(q.p.id))).map(q => [q.p.id, q.check]));
-  return { frontId: frontQ?.p.id || null, checks, changed, cats: cats.map(c => ({ cat: c, ids: byCat.get(c).map(q => q.p.id) })), order, why, front: front == null ? null : dirName(front), geoCount: withGeo.length, buildings: multi ? centers.length : 1 };
+  // everything the sorter knew about each photo, for the "Why?" view
+  const facts = new Map(P.map(q => { const t = tgtB(q), f = q.f || {}, g = q.g || {};
+    return [q.p.id, { cat: out.get(q.p.id), why: why.get(q.p.id), check: q.check || "", kind: KIND_LABEL[q.kind] || q.kind,
+      flight: geoOk(q) ? [isFinite(g.alt) ? `${g.alt} m up` : "", isFinite(g.pitch) ? `camera tilted ${Math.round(-g.pitch)}° down` : "", isFinite(g.yaw) ? `facing ${dirName((g.yaw + 360) % 360)} (${Math.round((g.yaw + 360) % 360)}°)` : "", g.f35 ? `${g.f35}mm lens` : ""].filter(Boolean).join(" · ") : "No flight data",
+      place: q.x != null && centers[bldOf(q)] ? `drone ${Math.round(Math.hypot(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y))} m ${dirName(bearing(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y))} of the middle of the house` + (t ? ` · aimed ${t.d.toFixed(1)} m ${dirName(t.b)} of the middle` : "") : "",
+      side: faceOf(q) != null && ["slope", "closeup", "square", "metals"].includes(q.kind) ? `${slopeName(q) || roofSec(q) || ""} — ${howFound(q)}` : "",
+      reach: q.reach != null ? `covers about ${(q.reach * 36).toFixed(1)} m of roof across` : "",
+      picture: f.v ? [`${Math.round((f.green || 0) * 100)}% grass/trees`, `${Math.round((f.sky || 0) * 100)}% sky at the top`, `${Math.round((f.gray || 0) * 100)}% roof-coloured`, f.rows ? `about ${f.rows} shingle rows` : "", (f.blob || 0) > .008 || (f.white || 0) > .0062 ? "an object (vent/pipe) found" : ""].filter(Boolean).join(" · ") : "",
+      time: q.t ? new Date(q.t).toISOString().slice(11, 19) : "" }]; }));
+  return { facts, frontId: frontQ?.p.id || null, checks, changed, cats: cats.map(c => ({ cat: c, ids: byCat.get(c).map(q => q.p.id) })), order, why, front: front == null ? null : dirName(front), geoCount: withGeo.length, buildings: multi ? centers.length : 1 };
 }

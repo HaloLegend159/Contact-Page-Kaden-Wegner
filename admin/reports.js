@@ -317,6 +317,17 @@ function allNodes() { // every category path and its parents, from photos plus e
 const childrenOf = (node, nodes) => nodes.filter(n => node ? n.startsWith(node + SEP) && segs(n).length === segs(node).length + 1 : segs(n).length === 1);
 const inFilt = (p, f) => !f.size || [...f].some(k => k === "_none" ? !p.category : k === "_hidden" ? p.hidden : under(p.category, k));
 function catsInUse() { return allNodes(); }
+/* the reasoning behind one photo's category, as rows */
+const WHY_ROWS = [["why", "Why it went here"], ["check", "⚠ Not sure about"], ["kind", "Type of photo"], ["side", "Which side"], ["flight", "Flight data"], ["place", "Where the drone was"], ["reach", "How much roof it shows"], ["picture", "What's in the picture"], ["time", "Taken at"]];
+const whyHTML = f => f ? `<dl class="whydl">${WHY_ROWS.filter(([k]) => f[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(f[k])}</dd>`).join("")}</dl>` : `<p class="sub">No reasoning saved for this photo.</p>`;
+function whyAllModal(res) {
+  const ids = res.cats.flatMap(c => c.ids);
+  modal({ title: "Why each photo was sorted where it was", wide: true,
+    body: `<input class="in" id="whyQ" placeholder="Filter by name, category or reason…" style="margin-bottom:10px"><div class="whylist" id="whyL">${ids.map(id => { const p = ctx.photos.find(x => x.id === id), f = res.facts?.get(id); if (!p) return "";
+      return `<div class="whyrow ${res.checks?.has(id) ? "chk" : ""}" data-txt="${esc([p.name, f?.cat, f?.why, f?.check, f?.side].join(" ").toLowerCase())}"><img src="${esc(p.thumbUrl)}" alt="" loading="lazy"><div><b>${esc(nice(f?.cat || ""))}</b> <span class="sub">${esc(p.name || "")}</span>${whyHTML(f)}</div></div>`; }).join("")}</div>`,
+    foot: `<button class="btn" data-close>Close</button>`,
+    onMount: ov => { $("#whyQ", ov).oninput = e => { const q = e.target.value.toLowerCase(); $$(".whyrow", ov).forEach(r => r.style.display = r.dataset.txt.includes(q) ? "" : "none"); }; } });
+}
 /* ---------- auto-sort: flight data + simple picture measurements, no AI ---------- */
 async function analyzePhotos(list, onProg) {
   let i = 0, failed = 0; const todo = list.filter(p => !p.sortGeo || (p.sortGeo.v || 1) < 2 || !p.sortPix || (p.sortPix.v || 1) < 3);
@@ -336,7 +347,7 @@ function autoSortModal() {
       <label class="f" id="asFrontF">Front of the house faces<select id="asFront"><option value="auto">Auto</option>${FRONT_OPTS.map(d => `<option>${d}</option>`).join("")}</select></label></div>
       <label class="chk" style="margin-top:10px"><input type="checkbox" id="asLib" ${state.reports.length > 1 ? "checked" : "disabled"}> Double-check against my sorted photos from other jobs</label>
       <div id="asBody" style="margin-top:12px"><div class="sub">Reading flight data…</div></div>`,
-    foot: `<span class="sub" id="asNote" style="margin-right:auto"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="asGo" disabled>Apply</button>`,
+    foot: `<span class="sub" id="asNote" style="margin-right:auto"></span><button class="btn" id="asWhy" disabled>Why? Show the reasoning</button><button class="btn" data-close>Cancel</button><button class="btn pri" id="asGo" disabled>Apply</button>`,
     onMount: async (ov, close) => {
       let res = null, busy = false, matcher = null; const overrides = new Map(), hints = new Map(), open = new Set(); const who = () => $("#asWho", ov).value === "all" ? all : unc;
       const draw = () => {
@@ -351,7 +362,7 @@ function autoSortModal() {
         const frontRow = $("#asLay", ov).value === "residential" && sides.length && $("#asFront", ov).value === "auto" ? `<div class="asrow asfront"><div class="ash"><b>Which photo shows the front of the house?</b><small>Slopes are named from the front. Click the side view that shows the front if the marked one isn't it.</small></div><div class="asth">${sides.map(id => { const p = ctx.photos.find(x => x.id === id); return p ? `<button type="button" class="asp ${id === res.frontId ? "front" : ""}" data-asfront="${esc(id)}" title="${esc(p.name || "")}"><img src="${esc(p.thumbUrl)}" alt="" loading="lazy">${id === res.frontId ? "<em>Front</em>" : ""}</button>` : ""; }).join("")}</div></div>` : "";
         $("#asBody", ov).innerHTML = `<div class="asl">${frontRow}${chkRow}${res.cats.map(c => `<div class="asrow"><div class="ash"><b>${esc(nice(c.cat))}</b><span class="n">${c.ids.length}</span></div><div class="asth">${(open.has(c.cat) ? c.ids : c.ids.slice(0, 14)).map(th).join("")}${c.ids.length > 14 && !open.has(c.cat) ? `<button type="button" class="more" data-asmore="${esc(c.cat)}">+${c.ids.length - 14} more</button>` : ""}</div></div>`).join("")}</div>
           <p class="mini">${res.geoCount ? `Flight data found on ${res.geoCount} of ${list.length} photos.${res.front && $("#asLay", ov).value === "residential" ? ` Front of the house worked out as <b>${esc(res.front)}</b> — change it above if that's wrong.` : ""}${res.buildings > 1 ? ` Found ${res.buildings} buildings — rename them after.` : ""}` : `<b>No flight data found</b> — sorted by the pictures only, so close-ups can't be split by slope. Upload the photos straight off the drone to get slopes and side views sorted too.`} ${$("#asLib", ov).checked ? (matcher ? ` Double-checked against ${matcher.size} sorted photos (${matcher.jobs} other ${$("#asLay", ov).value} job${matcher.jobs === 1 ? "" : "s"}${matcher.own ? ` + ${matcher.own} you sorted in this job` : ""})${res.changed ? ` — <b>${res.changed} moved</b> because they looked more like a different category` : " — nothing needed moving"}.` : ` Not enough sorted photos in your other ${$("#asLay", ov).value} jobs to double-check yet — it gets better as you sort more jobs.`) : ""} Hover a photo to see why it went there, or click it to move it — moving one between Test Square and Close-ups re-splits that slope around it. Side Views are put in Front, Front-Right, Right… order. Nothing moves until you click Sort, and you can undo it after.</p>`;
-        $("#asGo", ov).disabled = false; $("#asGo", ov).textContent = `Sort ${list.length} photo${list.length === 1 ? "" : "s"}`;
+        $("#asGo", ov).disabled = false; $("#asWhy", ov).disabled = false; $("#asGo", ov).textContent = `Sort ${list.length} photo${list.length === 1 ? "" : "s"}`;
       };
       const run = async () => { if (busy) return; busy = true; $("#asGo", ov).disabled = true; const list = who();
         const failed = await analyzePhotos($("#asLib", ov).checked ? all : list, (n, t) => { const b = $("#asBody", ov); if (b) b.innerHTML = `<div class="sub">Reading photos… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; });
@@ -372,9 +383,11 @@ function autoSortModal() {
           if (cur !== cl) items.push({ label: "Close-ups (tighter ones follow)", fn: () => { overrides.delete(id); hints.set(id, "closeup"); draw(); } }); items.push("hr"); }
         res.cats.map(c => c.cat).filter(c => c !== cur).slice(0, 14).forEach(c => items.push({ label: nice(c), fn: () => { hints.delete(id); overrides.set(id, c); draw(); } }));
         items.push({ label: "Somewhere else…", fn: async () => { const v = await catPicker("Put this photo in", cur); if (v == null) return; hints.delete(id); overrides.set(id, v); draw(); } });
+        items.push({ label: "Why is it here?", fn: () => modal({ title: ctx.photos.find(x => x.id === id)?.name || "Photo", body: whyHTML(res.facts?.get(id)), foot: `<button class="btn" data-close>Close</button>` }) });
         if (overrides.has(id) || hints.has(id)) items.push({ label: "Undo my change", fn: () => { overrides.delete(id); hints.delete(id); draw(); } });
         menu(b, items); const pop = b.parentElement.querySelector(".menu-pop"); if (pop) { const r = b.getBoundingClientRect(); document.body.appendChild(pop);
           Object.assign(pop.style, { position: "fixed", zIndex: 90, right: "auto", top: Math.min(r.bottom + 4, innerHeight - pop.offsetHeight - 8) + "px", left: Math.min(r.left, innerWidth - pop.offsetWidth - 8) + "px", maxHeight: "60vh", overflow: "auto" }); } });
+      $("#asWhy", ov).onclick = () => res && whyAllModal(res);
       $("#asWho", ov).onchange = run; $("#asLib", ov).onchange = () => $("#asLib", ov).checked && !matcher ? run() : draw(); $("#asLay", ov).onchange = () => { matcher = null; $("#asLib", ov).checked ? run() : draw(); }; $("#asFront", ov).onchange = draw;
       $("#asGo", ov).onclick = async () => {
         if (!res) return; const list = who(), ids = new Set(list.map(p => p.id)), b = $("#asGo", ov); b.disabled = true; b.textContent = "Sorting…";
@@ -382,7 +395,7 @@ function autoSortModal() {
         ctx.sortUndo = ctx.photos.map(p => ({ id: p.id, category: p.category || "", order: p.order ?? 0 }));
         // sorted photos go in report order; the rest keep their place after them
         const rest = ctx.photos.filter(p => !ids.has(p.id)), seq = [...res.order.map(id => ctx.photos.find(p => p.id === id)).filter(Boolean), ...rest];
-        try { await fb.putMany(seq.map((p, i) => { const n = { ...p, order: i }; if (catOf.has(p.id)) n.category = catOf.get(p.id); return { path: `reports/${ctx.id}/photos/${p.id}`, data: n }; }));
+        try { await fb.putMany(seq.map((p, i) => { const n = { ...p, order: i }; if (catOf.has(p.id)) { n.category = catOf.get(p.id); const f = res.facts?.get(p.id); if (f) n.sortWhy = Object.fromEntries(WHY_ROWS.map(([k]) => [k, f[k] || ""]).filter(([, v]) => v)); } return { path: `reports/${ctx.id}/photos/${p.id}`, data: n }; }));
           close(); toast(`Sorted ${list.length} photo${list.length === 1 ? "" : "s"} into ${res.cats.length} categor${res.cats.length === 1 ? "y" : "ies"}`); if (ctx.R.shared) publishSoon(); }
         catch (e) { ctx.sortUndo = null; b.disabled = false; b.textContent = "Try again"; toast("Couldn’t save — check your connection"); }
       };
@@ -765,6 +778,7 @@ function lightbox(id, order) {
       <label class="f">File name <small>(used when your client downloads it)</small><input id="lbName" value="${esc(p.name || "")}"></label>
       <label class="f">Caption<textarea id="lbCap" rows="3" placeholder="What does this photo show?">${esc(p.caption || "")}</textarea></label>
       <div id="lbCatEd"></div>
+      ${p.sortWhy ? `<details class="whybox"><summary>Why auto-sort put it here</summary>${whyHTML(p.sortWhy)}</details>` : ""}
       <label class="chk"><input type="checkbox" id="lbCov" ${p.id === R.coverPhotoId ? "checked" : ""}> Use as the cover photo</label>
       <label class="chk"><input type="checkbox" id="lbHid" ${p.hidden ? "checked" : ""}> Hide from the client <small class="sub">(untick to show it again)</small></label>
       ${(R.findings || []).length ? `<div><div class="sub" style="font-weight:600;margin-bottom:6px">Shown in findings</div>${R.findings.map((f, k) => `<label class="chk" style="margin-bottom:4px"><input type="checkbox" data-fid="${esc(f.id)}" ${(f.photoIds || []).includes(p.id) ? "checked" : ""}> ${k + 1}. ${esc(f.title || "Finding")}</label>`).join("")}</div>` : ""}
