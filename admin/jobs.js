@@ -117,7 +117,7 @@ const saveJob = debounce(async () => {
 
 export function renderJob(el, id, tab = "overview", sub, sub2) {
   const src = state.jobs.find(j => j.id === id);
-  if (!src) { el.innerHTML = state.ready.jobs ? `<div class="card"><div class="empty"><b>Job not found</b><a href="#/jobs">Back to jobs</a></div></div>` : `<div class="empty">Loading…</div>`; return; }
+  if (!src) { el.innerHTML = state.ready.jobs ? `<div class="card"><div class="empty"><b>Job not found</b><a href="#/jobs">Back to jobs</a></div></div>` : `<div class="empty" data-wait>Loading…</div>`; return; }
   if (!J || J.id !== id) J = clone(src);
   el.innerHTML = `<div class="topline jobtop"><a class="btn ghost" href="#/jobs">${ico("back")} Jobs</a><span class="spacer"></span><span class="sub" id="jState"></span>
     <span id="jQuick" class="row"></span><button class="icon-btn" id="jMore" aria-label="More">${ico("more")}</button></div>

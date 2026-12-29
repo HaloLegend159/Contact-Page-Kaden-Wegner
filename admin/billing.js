@@ -96,7 +96,7 @@ export function renderDoc(el, id, opts = {}) {
   curEl = el; curOpts = opts;
   if (!cur || cur.id !== id) {
     const src = pending[id] || state.docs.find(d => d.id === id);
-    if (!src) { el.innerHTML = state.ready.docs ? `<div class="card"><div class="empty"><b>Not found</b><a href="#/billing">Back to billing</a></div></div>` : `<div class="empty">Loading…</div>`; return; }
+    if (!src) { el.innerHTML = state.ready.docs ? `<div class="card"><div class="empty"><b>Not found</b><a href="#/billing">Back to billing</a></div></div>` : `<div class="empty" data-wait>Loading…</div>`; return; }
     cur = normalizeDoc(clone(src)); cur._numLocked = isSaved(cur);
     dirty = false; window._leave = () => { if (cur && dirty) saveNow().catch(() => {}); cur = null; };
   }

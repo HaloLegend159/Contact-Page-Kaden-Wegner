@@ -83,7 +83,10 @@ export function render() {
   renderOverview(view());
 }
 const liveViews = () => { const [sec, id] = route.parts; return !id && sec !== "settings"; };
-function refresh() { counts(); syncOrders(); syncLocks(); if (liveViews() && !document.querySelector(".drawer,.ov")) render(); else if (route.sec === "jobs") drawJobHead(); }
+function refresh() { counts(); syncOrders(); syncLocks();
+  // a page opened straight from a link (or a refresh) shows "Loading…" until its data arrives — draw it again once it has
+  if (view()?.querySelector("[data-wait]") && !document.querySelector(".drawer,.ov")) return render();
+  if (liveViews() && !document.querySelector(".drawer,.ov")) render(); else if (route.sec === "jobs") drawJobHead(); }
 
 /* ---------- overview ---------- */
 function renderOverview(el) {

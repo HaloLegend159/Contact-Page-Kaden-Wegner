@@ -149,7 +149,7 @@ function drawQueue(rid, light) {
 let ctx = null; // {id, R, photos, unsub, tab, sel:Set, cat}
 export function renderReport(el, id, tab, opts = {}) {
   const base = state.reports.find(r => r.id === id);
-  if (!base) { el.innerHTML = state.ready.reports ? `<div class="card"><div class="empty"><b>Report not found</b><a href="#/reports">Back to reports</a></div></div>` : `<div class="empty">Loading…</div>`; return; }
+  if (!base) { el.innerHTML = state.ready.reports ? `<div class="card"><div class="empty"><b>Report not found</b><a href="#/reports">Back to reports</a></div></div>` : `<div class="empty" data-wait>Loading…</div>`; return; }
   openCtx(id, base, tab, opts);
   if (tab) ctx.tab = tab;
   const R = ctx.R;
@@ -191,7 +191,7 @@ function afterShell(el, id) {
 let queuedFiles = null;
 export function queuePhotos(files) { queuedFiles = files; }
 export function renderPhotosOnly(el, id, opts = {}) {
-  const base = state.reports.find(r => r.id === id); if (!base) { el.innerHTML = `<div class="empty">Loading…</div>`; return; }
+  const base = state.reports.find(r => r.id === id); if (!base) { el.innerHTML = `<div class="empty" ${state.ready.reports ? "" : "data-wait"}>Loading…</div>`; return; }
   openCtx(id, base, "photos", opts); ctx.tab = "photos"; ctx.photosOnly = true;
   el.innerHTML = `<div class="card card-b" id="phShare" style="margin-bottom:14px"></div><div id="tab"></div>`;
   drawPhotoShare(); drawTab();
