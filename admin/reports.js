@@ -1,4 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
+import { readMeta, pixelFeatures, plan as sortPlan, FRONT_OPTS } from "./autosort.js";
 import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport, isLocked, lockOn, payInfo, lockSig } from "./core.js";
 
 const STAGES = SG.STAGES;
@@ -116,13 +117,14 @@ async function uploadOne(rid, it) {
   if (it.cancelled) throw new Error("cancelled");
   const w = bm.width, h = bm.height; const web = await toJpeg(bm, 2400, .86), th = await toJpeg(bm, 520, .8); bm.close && bm.close();
   if (it.cancelled) throw new Error("cancelled");
+  let sortGeo = null, sortPix = null; try { sortGeo = await readMeta(f, f.name); } catch (e) {} try { sortPix = await pixelFeatures(th); } catch (e) {}
   const sizes = [f.size, web.size, th.size], tot = sizes.reduce((a, b) => a + b, 0), done = [0, 0, 0];
   const pr = i => v => { done[i] = v * sizes[i]; it.p = done.reduce((a, b) => a + b, 0) / tot; drawQueue(rid, true); };
   const base = `reports/${rid}/`, paths = it.paths = [`${base}orig/${pid}.${ext}`, `${base}web/${pid}.jpg`, `${base}thumb/${pid}.jpg`];
   it.ctls = [{}, {}, {}];
   const [origUrl, webUrl, thumbUrl] = await Promise.all([fb.upload(paths[0], f, f.type || "image/jpeg", pr(0), it.ctls[0], { contentDisposition: fb.attachment(f.name) }), fb.upload(paths[1], web, "image/jpeg", pr(1), it.ctls[1]), fb.upload(paths[2], th, "image/jpeg", pr(2), it.ctls[2])]);
   if (it.cancelled) throw new Error("cancelled");
-  await fb.put(`reports/${rid}/photos/${pid}`, { id: pid, name: f.name, size: f.size, type: f.type, w, h, origUrl, webUrl, thumbUrl, paths, disp: f.name, caption: "", category: it.category || "", featured: false, hidden: false, order: it.order, takenAt: f.lastModified || 0, createdAt: Date.now() });
+  await fb.put(`reports/${rid}/photos/${pid}`, { id: pid, name: f.name, size: f.size, type: f.type, w, h, origUrl, webUrl, thumbUrl, paths, disp: f.name, caption: "", category: it.category || "", featured: false, hidden: false, order: it.order, takenAt: f.lastModified || 0, createdAt: Date.now(), ...(sortGeo ? { sortGeo } : {}), ...(sortPix ? { sortPix } : {}) });
 }
 function drawQueue(rid, light) {
   const box = document.getElementById("queue"); if (!box || box.dataset.rid !== rid) return;
@@ -315,6 +317,58 @@ function allNodes() { // every category path and its parents, from photos plus e
 const childrenOf = (node, nodes) => nodes.filter(n => node ? n.startsWith(node + SEP) && segs(n).length === segs(node).length + 1 : segs(n).length === 1);
 const inFilt = (p, f) => !f.size || [...f].some(k => k === "_none" ? !p.category : k === "_hidden" ? p.hidden : under(p.category, k));
 function catsInUse() { return allNodes(); }
+/* ---------- auto-sort: flight data + simple picture measurements, no AI ---------- */
+async function analyzePhotos(list, onProg) {
+  let i = 0, failed = 0; const todo = list.filter(p => !p.sortGeo || !p.sortPix);
+  const work = async () => { while (i < todo.length) { const p = todo[i++];
+    if (!p.sortGeo) { try { p.sortGeo = await readMeta(p.origUrl || p.webUrl, p.name); } catch (e) { p.sortGeo = { t: 0, v: 1, err: 1 }; failed++; } }
+    if (!p.sortPix) { try { p.sortPix = await pixelFeatures(p.thumbUrl || p.webUrl); } catch (e) { failed++; } }
+    onProg(list.length - todo.length + i, list.length); } };
+  await Promise.all([work(), work(), work(), work()]);
+  return failed;
+}
+function autoSortModal() {
+  const all = ctx.photos.filter(p => !p.hidden), unc = all.filter(p => !p.category);
+  const B = (ctx.R.buildings || [])[0], resGuess = (B?.scope || "") === "residential" || /house|home|res/i.test(ctx.R.title || "") || !B;
+  modal({ title: "Auto-sort photos into categories", wide: true,
+    body: `<div class="grid3"><label class="f">Which photos<select id="asWho">${unc.length ? `<option value="unc">Only photos with no category (${unc.length})</option>` : ""}<option value="all">All photos (${all.length}) — re-sort everything</option></select></label>
+      <label class="f">Layout<select id="asLay"><option value="residential" ${resGuess ? "selected" : ""}>Residential — Front / Right / Rear / Left slopes</option><option value="commercial" ${resGuess ? "" : "selected"}>Commercial — roof sections by direction</option></select></label>
+      <label class="f" id="asFrontF">Front of the house faces<select id="asFront"><option value="auto">Auto</option>${FRONT_OPTS.map(d => `<option>${d}</option>`).join("")}</select></label></div>
+      <div id="asBody" style="margin-top:12px"><div class="sub">Reading flight data…</div></div>`,
+    foot: `<span class="sub" id="asNote" style="margin-right:auto"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="asGo" disabled>Apply</button>`,
+    onMount: async (ov, close) => {
+      let res = null, busy = false; const who = () => $("#asWho", ov).value === "all" ? all : unc;
+      const draw = () => {
+        const list = who(); if (!list.length) { $("#asBody", ov).innerHTML = `<div class="empty">No photos to sort.</div>`; return; }
+        $("#asFrontF", ov).style.display = $("#asLay", ov).value === "residential" ? "" : "none";
+        res = sortPlan(list, { layout: $("#asLay", ov).value, front: $("#asFront", ov).value, buildingName: B?.name });
+        const th = id => { const p = ctx.photos.find(x => x.id === id); return p ? `<img src="${esc(p.thumbUrl)}" alt="" title="${esc((p.name || "") + " — " + (res.why.get(id) || ""))}" loading="lazy">` : ""; };
+        $("#asBody", ov).innerHTML = `<div class="asl">${res.cats.map(c => `<div class="asrow"><div class="ash"><b>${esc(nice(c.cat))}</b><span class="n">${c.ids.length}</span></div><div class="asth">${c.ids.slice(0, 14).map(th).join("")}${c.ids.length > 14 ? `<span class="more">+${c.ids.length - 14}</span>` : ""}</div></div>`).join("")}</div>
+          <p class="mini">${res.geoCount ? `Flight data found on ${res.geoCount} of ${list.length} photos.${res.front && $("#asLay", ov).value === "residential" ? ` Front of the house worked out as <b>${esc(res.front)}</b> — change it above if that's wrong.` : ""}${res.buildings > 1 ? ` Found ${res.buildings} buildings — rename them after.` : ""}` : `<b>No flight data found</b> — sorted by the pictures only, so close-ups can't be split by slope. Upload the photos straight off the drone to get slopes and side views sorted too.`} Hover a photo to see why it went there. Side Views are put in Front, Front-Right, Right… order. Nothing moves until you click Sort, and you can undo it after.</p>`;
+        $("#asGo", ov).disabled = false; $("#asGo", ov).textContent = `Sort ${list.length} photo${list.length === 1 ? "" : "s"}`;
+      };
+      const run = async () => { if (busy) return; busy = true; $("#asGo", ov).disabled = true; const list = who();
+        const failed = await analyzePhotos(list, (n, t) => { const b = $("#asBody", ov); if (b) b.innerHTML = `<div class="sub">Reading photos… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; });
+        busy = false; if (!document.body.contains(ov)) return; draw(); if (failed) $("#asNote", ov).textContent = `${failed} photo${failed === 1 ? "" : "s"} couldn't be read fully`; };
+      $("#asWho", ov).onchange = run; $("#asLay", ov).onchange = draw; $("#asFront", ov).onchange = draw;
+      $("#asGo", ov).onclick = async () => {
+        if (!res) return; const list = who(), ids = new Set(list.map(p => p.id)), b = $("#asGo", ov); b.disabled = true; b.textContent = "Sorting…";
+        const catOf = new Map(); res.cats.forEach(c => c.ids.forEach(id => catOf.set(id, c.cat)));
+        ctx.sortUndo = ctx.photos.map(p => ({ id: p.id, category: p.category || "", order: p.order ?? 0 }));
+        // sorted photos go in report order; the rest keep their place after them
+        const rest = ctx.photos.filter(p => !ids.has(p.id)), seq = [...res.order.map(id => ctx.photos.find(p => p.id === id)).filter(Boolean), ...rest];
+        try { await fb.putMany(seq.map((p, i) => { const n = { ...p, order: i }; if (catOf.has(p.id)) n.category = catOf.get(p.id); return { path: `reports/${ctx.id}/photos/${p.id}`, data: n }; }));
+          close(); toast(`Sorted ${list.length} photo${list.length === 1 ? "" : "s"} into ${res.cats.length} categor${res.cats.length === 1 ? "y" : "ies"}`); if (ctx.R.shared) publishSoon(); }
+        catch (e) { ctx.sortUndo = null; b.disabled = false; b.textContent = "Try again"; toast("Couldn’t save — check your connection"); }
+      };
+      run();
+    } });
+}
+async function undoAutoSort() {
+  const u = ctx.sortUndo; if (!u) return; const m = new Map(u.map(x => [x.id, x]));
+  try { await fb.putMany(ctx.photos.filter(p => m.has(p.id)).map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, category: m.get(p.id).category, order: m.get(p.id).order } }))); ctx.sortUndo = null; toast("Auto-sort undone"); if (ctx.R.shared) publishSoon(); drawTab(); }
+  catch (e) { toast("Couldn’t undo — check your connection"); }
+}
 /* level-by-level category editor: Category › Subcategory › … (add as many levels as you like) */
 function levelEd(host, init, onChange) {
   let lv = segs(init); if (!lv.length) lv = [""];
@@ -430,7 +484,7 @@ function tabPhotos(box) {
      <p class="mini" style="margin:10px 8px 0">Tick as many as you like to filter. ⋯ to rename or add subcategories.</p></aside><div class="phmain">
     ${hid ? `<div class="hidnote">${ico("eye")}<span><b>${hid} photo${hid === 1 ? " is" : "s are"} hidden</b> from your client.</span><button class="btn sm" data-hidview>${f.has("_hidden") && f.size === 1 ? "Show all photos" : "See hidden photos"}</button><button class="btn sm pri" data-unhideall>Unhide all ${hid}</button></div>` : ""}
     <div class="row" style="margin:0 0 10px;gap:6px">${noFilt ? `<span class="sub">Showing all ${ps.length} photos</span>` : `<span class="sub">Showing ${shown.length} of ${ps.length}:</span><div class="chips">${[...f].map(k => `<button class="chip on" data-unf="${esc(k)}" aria-label="Remove filter">${k === "_none" ? "No category" : k === "_hidden" ? "Hidden" : esc(nice(k))} ✕</button>`).join("")}</div><button class="btn sm ghost" data-unf="_all">Clear filters</button>`}
-    <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.length && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button>${(ctx.undo || []).length ? `<button class="btn sm" id="undoOrd" title="Put the photos back in the order before your last change">↶ Undo order</button>` : ""}${ctx.nameUndo ? `<button class="btn sm" id="undoNames">↶ Undo rename</button>` : ""}<button class="btn sm" id="nameAll" title="Rename files to match their category and place in the order">Rename files…</button><button class="btn sm" id="sortBtn">Sort…</button></div>
+    <span class="spacer"></span><button class="btn sm" id="selAll">${sel.size && shown.length && shown.every(p => sel.has(p.id)) ? "Clear selection" : "Select all"}</button>${(ctx.undo || []).length ? `<button class="btn sm" id="undoOrd" title="Put the photos back in the order before your last change">↶ Undo order</button>` : ""}${ctx.nameUndo ? `<button class="btn sm" id="undoNames">↶ Undo rename</button>` : ""}${ctx.sortUndo ? `<button class="btn sm" id="undoAuto">↶ Undo auto-sort</button>` : ""}<button class="btn sm" id="autoSort" title="Sort photos into categories from the drone's flight data and the pictures themselves">Auto-sort…</button><button class="btn sm" id="nameAll" title="Rename files to match their category and place in the order">Rename files…</button><button class="btn sm" id="sortBtn">Sort…</button></div>
     ${sel.size ? `<div class="bulk"><b>${sel.size} selected</b><button class="btn sm" id="bMove">Move to category…</button>
      ${(() => { const sp = ps.filter(p => sel.has(p.id)), nh = sp.filter(p => p.hidden).length; return `${nh < sp.length ? `<button class="btn sm" id="bHide">Hide from client</button>` : ""}${nh ? `<button class="btn sm ${nh === sp.length ? "pri" : ""}" id="bShow">${ico("eye")} Unhide${nh < sp.length ? ` ${nh} hidden` : ""}</button>` : ""}`; })()}${(R.findings || []).length ? `<select class="in" id="bFind"><option value="">Add to finding…</option>${R.findings.map((f, i) => `<option value="${esc(f.id)}">${i + 1}. ${esc(f.title || "Finding")}</option>`).join("")}</select>` : ""}
      <button class="btn sm" id="bOrd">Move in order…</button><button class="btn sm" id="bRen">Rename…</button><span class="spacer"></span><button class="btn sm danger" id="bDel">Delete</button><button class="btn sm" id="bClr">Done</button></div>` : ""}
@@ -469,6 +523,8 @@ function tabPhotos(box) {
       if (!nb) return toast(d < 0 ? "Already first" : "Already last"); const ids = sel.has(id) && sel.size > 1 ? ctx.photos.filter(p => sel.has(p.id)).map(p => p.id) : [id];
       if (ids.includes(nb.id)) return; return moveIds(ids, nb.id, d > 0); }
     if (e.target.closest("#nameAll")) return renameByLocation(shown, f.size ? [...f] : null, sel);
+    if (e.target.closest("#autoSort")) return autoSortModal();
+    if (e.target.closest("#undoAuto")) return undoAutoSort();
     if (e.target.closest("#undoNames")) { const prev = ctx.nameUndo; ctx.nameUndo = null; const list = ctx.photos.filter(p => p.id in prev);
       try { await fb.putMany(list.map(p => ({ path: `reports/${ctx.id}/photos/${p.id}`, data: { ...p, name: prev[p.id] } }))); list.forEach(p => p.name = prev[p.id]); toast(`Put back ${list.length} file name${list.length === 1 ? "" : "s"}`); if (ctx.R.shared) publishSoon(); } catch (er) { ctx.nameUndo = prev; toast("Couldn’t undo — check your connection"); }
       return tabPhotos(box); }
@@ -1068,8 +1124,9 @@ function quickBuild(box) {
         $("#qbCount", ov).textContent = `${plan.filter(p => p.on).length} pages`;
       };
       const drawRes = () => {
+        if ($("#qbTop", ov).value && /slope|metal|side view|top view|overview|close/i.test($("#qbTop", ov).value)) $("#qbTop", ov).value = "";
         const top = $("#qbTop", ov).value, cands = top ? childrenOf(top, nodes) : tops, pics = n => photosIn(n);
-        const ovC = cands.find(c => sameOverview(lastSeg(c)) || /top/i.test(lastSeg(c))), topPhoto = ovC ? pics(ovC)[0] : pics(top || cands[0] || "")[0];
+        const ovC = cands.find(c => /top/i.test(lastSeg(c))) || cands.find(c => sameOverview(lastSeg(c))), topPhoto = ovC ? pics(ovC)[0] : pics(top || cands[0] || "")[0];
         const sideC = cands.find(c => /side|elevation|face|corner/i.test(lastSeg(c)) && !/slope/i.test(lastSeg(c)));
         plan = [{ k: "top", on: true, label: "Top view", photo: topPhoto }, { k: "side_res", on: true, label: `Side views${sideC ? ` · from “${lastSeg(sideC)}”` : " (pick the 8 photos after)"}`, photos: sideC ? pics(sideC).slice(0, 8) : null, side: true }];
         cands.filter(c => /slope/i.test(lastSeg(c))).sort((a, b) => SG.SLOPES.findIndex(x => lastSeg(a).toLowerCase().startsWith(x.split(" ")[0].toLowerCase())) - SG.SLOPES.findIndex(x => lastSeg(b).toLowerCase().startsWith(x.split(" ")[0].toLowerCase()))).forEach(c => {

@@ -491,3 +491,7 @@ a.ev{text-decoration:none;display:block}
 .cropview .tcirc,.tcell .tcirc{z-index:2}
 .slot.cslot{position:relative;width:132px;height:auto;padding:0;overflow:hidden;border-style:solid;background:#111}
 .slot.cslot em{position:absolute;right:4px;bottom:4px;font-style:normal;font-size:10px;font-weight:700;background:rgba(14,42,71,.85);color:#fff;padding:2px 6px;border-radius:4px;z-index:2}
+.asl{display:grid;gap:8px;max-height:56vh;overflow:auto}
+.asrow{border:1px solid var(--line,#e3e7ee);border-radius:10px;padding:8px 10px}
+.ash{display:flex;align-items:center;gap:8px;margin-bottom:6px}.ash .n{background:#eef2f7;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700}
+.asth{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.asth img{width:72px;height:48px;object-fit:cover;border-radius:4px;background:#ddd}.asth .more{font-size:12px;color:#667;padding:0 6px}
