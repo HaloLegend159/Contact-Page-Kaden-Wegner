@@ -71,8 +71,21 @@ export async function pixelFeatures(src) {
   const k = 6, bw = Math.floor(W / k), bh = Math.floor(H / k), sd = [], mu = [];
   for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) { let s1 = 0, s2 = 0; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) { const v = L[(by * k + y) * W + bx * k + x]; s1 += v; s2 += v * v; } const m = s1 / 36; mu.push(m); sd.push(Math.sqrt(Math.max(0, s2 / 36 - m * m))); }
   const med = a => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1] || 0; }, msd = med(sd), mmu = med(mu);
-  let odd = 0; for (let i = 0; i < sd.length; i++) if (sd[i] < msd * .55 && mu[i] > mmu + .04) odd++;
-  return { green: green / N, gray: gray / N, sky: skyN ? sky / skyN : 0, odd: sd.length ? odd / sd.length : 0, v: 1 };
+  const oddM = new Uint8Array(sd.length); let odd = 0; for (let i = 0; i < sd.length; i++) if (sd[i] < msd * .55 && mu[i] > mmu + .04) { oddM[i] = 1; odd++; }
+  // white things (pipes, vent caps): blocks that are mostly much brighter than the shingles
+  const hist = new Uint32Array(256); for (let i = 0; i < N; i++) hist[Math.min(255, L[i] * 255 | 0)]++;
+  let acc = 0, p90 = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= N * .9) { p90 = v / 255; break; } }
+  const wt = Math.max(.72, p90 + .12), whM = new Uint8Array(sd.length);
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) { let c = 0; for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) { const i = (by * k + y) * W + bx * k + x; if (L[i] > wt && S[i] < .15) c++; } if (c > 18) whM[by * bw + bx] = 1; }
+  // only count a patch if it sits inside the photo and is shaped like an object — edges, gutters, siding and ridge lines run off the side or are long and thin
+  const blobOf = (M, maxAsp, minFill, minN) => { const seen = new Uint8Array(M.length); let best = 0;
+    for (let i0 = 0; i0 < M.length; i0++) { if (!M[i0] || seen[i0]) continue; const st = [i0]; seen[i0] = 1; let n = 0, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
+      while (st.length) { const i = st.pop(), x = i % bw, y = (i / bw) | 0; n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= bw || ny >= bh) continue; const j = ny * bw + nx; if (M[j] && !seen[j]) { seen[j] = 1; st.push(j); } } }
+      if (n < minN || x0 === 0 || y0 === 0 || x1 === bw - 1 || y1 === bh - 1) continue; const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      if (Math.max(w, h) / Math.min(w, h) > maxAsp || n / (w * h) < minFill) continue; best = Math.max(best, n / M.length); }
+    return best; };
+  return { green: green / N, gray: gray / N, sky: skyN ? sky / skyN : 0, odd: sd.length ? odd / sd.length : 0, blob: blobOf(oddM, 3.5, .35, 3), white: blobOf(whM, 5, .25, 2), v: 2 };
 }
 
 /* ---------- deciding the categories ---------- */
@@ -91,7 +104,7 @@ export function plan(photos, opts = {}) {
   P.forEach(q => {
     q.roof = (q.f.green ?? 1) < .06;                         // nothing but roof in the picture
     q.nadir = isFinite(q.g.pitch) ? q.g.pitch <= -70 : !(q.f.sky > .12);
-    q.metal = q.roof && q.f.odd > .012;
+    q.metal = q.roof && (q.f.blob > .012 || q.f.white > .0062);
     if (geoOk(q)) {
       q.x = (q.g.lon - lon0) * cosL * 111320; q.y = (q.g.lat - lat0) * 110540;
       q.tx = q.x; q.ty = q.y;
