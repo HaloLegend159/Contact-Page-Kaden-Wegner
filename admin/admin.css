@@ -502,3 +502,6 @@ a.ev{text-decoration:none;display:block}
 .stdrow{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center}.stdrow b{font-size:13px}
 .stdc{display:flex;flex-wrap:wrap;gap:4px}.stdc .chip{min-height:30px;font-size:13px}
 @media (max-width:640px){.stdrow{grid-template-columns:1fr}}
+.cpq{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}.cpq summary{cursor:pointer;font-weight:600;font-size:14px}
+.lvwrap select.in{width:100%}
+.lvkeep{display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px;font-weight:500}.lvkeep input{width:auto;min-height:0;margin:0}.lvkeep label{cursor:pointer}

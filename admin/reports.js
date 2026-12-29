@@ -394,10 +394,11 @@ const RES_SLOPES = ["Front Slope", "Right Slope", "Rear Slope", "Left Slope"], C
 const RES_SUBS = ["Test Square", "Close-ups"], COM_SUBS = ["Elements", "Gutters", "Anomalies", "Close up Sequences"];
 const jobType = () => { const j = state.jobs.find(x => x.id === ctx.R.jobId); return j?.propType || ((ctx.R.buildings || [])[0]?.scope === "residential" ? "residential" : (ctx.R.buildings || [])[0]?.scope ? "commercial" : "residential"); };
 function stdGroups(type, bld) {
-  if (type === "residential") return [{ g: "Whole house", items: ["Top View", "Overviews", "Side Views", "Roof Metals", "Other Details"].map(x => [x, x]) },
+  const mine = (window._myStd?.[type] || []), b0 = cleanSeg(bld) || "Main Building", myG = mine.length ? [{ g: "Your standard", items: mine.map(x => [x.split(SEP).join(" › "), type === "commercial" ? b0 + SEP + x : x]) }] : [];
+  if (type === "residential") return [...myG,{ g: "Whole house", items: ["Top View", "Overviews", "Side Views", "Roof Metals", "Other Details"].map(x => [x, x]) },
     ...RES_SLOPES.map(sl => ({ g: sl, items: [["Slope photo", sl], ...RES_SUBS.map(x => [x, sl + SEP + x])] }))];
   const b = cleanSeg(bld) || "Main Building";
-  return [{ g: b, items: [["Overview", b + SEP + "Overview"], ["Overviews", b + SEP + "Overviews"], ["Side Views", b + SEP + "Side Views"]] },
+  return [...myG, { g: b, items: [["Overview", b + SEP + "Overview"], ["Overviews", b + SEP + "Overviews"], ["Side Views", b + SEP + "Side Views"]] },
     ...COM_DIRS.map(d => ({ g: d + " Roof", items: [["Roof", `${b}${SEP}${d} Roof`], ...COM_SUBS.map(x => [x, `${b}${SEP}${d} Roof${SEP}${x}`])] }))];
 }
 const stdNames = () => [...new Set([...stdGroups("residential").flatMap(g => g.items.map(i => segs(i[1]))), ...stdGroups("commercial").flatMap(g => g.items.map(i => segs(i[1]).slice(1)))].flat())];
@@ -420,43 +421,72 @@ function addCatsModal(parent) {
   const st = { type: jobType(), bld: "", sel: new Set(), multi: true };
   modal({ title: parent ? `Add subcategories inside “${nice(parent)}”` : "Add categories", wide: true,
     body: parent ? `<div class="sub" style="font-weight:600;margin-bottom:6px">Suggestions</div><div class="stdc" id="subSug">${(/slope/i.test(lastSeg(parent)) ? RES_SUBS : /roof/i.test(lastSeg(parent)) ? COM_SUBS : [...RES_SUBS, ...COM_SUBS]).map(x => `<button type="button" class="chip" data-sub="${esc(x)}">${esc(x)}${allNodes().includes(parent + SEP + x) ? " ✓" : ""}</button>`).join("")}</div>
-      <label class="f" style="margin-top:12px">…or type a new one<input class="in" id="subNew" placeholder="e.g. Hail hits"></label>`
-      : `<div id="stdHost"></div><label class="f" style="margin-top:12px">…or type a new one <small>(use / for a subcategory, e.g. Garage / Close-ups)</small><input class="in" id="catNewIn"></label>`,
+      <label class="f" style="margin-top:12px">…or type a new one<input class="in" id="subNew" placeholder="e.g. Hail hits"></label><label class="chk" style="font-size:13px"><input type="checkbox" id="acKeep"> Make it a standard category for all ${jobType()} jobs</label>`
+      : `<div id="stdHost"></div><label class="f" style="margin-top:12px">…or type a new one <small>(use / for a subcategory, e.g. Garage / Close-ups)</small><input class="in" id="catNewIn"></label><label class="chk" style="font-size:13px"><input type="checkbox" id="acKeep"> Make it a standard category for all <span id="acType">${jobType()}</span> jobs</label>`,
     foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="acGo">Add</button>`,
     onMount: (ov, close) => {
-      if (!parent) wireStd($("#stdHost", ov), st); else ov.addEventListener("click", e => { const c = e.target.closest("[data-sub]"); if (c) c.classList.toggle("on"); });
-      $("#acGo", ov).onclick = () => {
+      if (!parent) { loadMyStd().then(() => wireStd($("#stdHost", ov), st, null)); $("#stdHost", ov).addEventListener("click", () => setTimeout(() => { const t = $("#acType", ov); if (t) t.textContent = st.type; })); } else ov.addEventListener("click", e => { const c = e.target.closest("[data-sub]"); if (c) c.classList.toggle("on"); });
+      $("#acGo", ov).onclick = async () => {
         let list = parent ? [...ov.querySelectorAll("[data-sub].on")].map(b => parent + SEP + b.dataset.sub) : [...st.sel];
         const typed = (parent ? $("#subNew", ov) : $("#catNewIn", ov)).value; const tv = typed.split("/").map(cleanSeg).filter(Boolean).join(SEP); if (tv) list.push(parent ? parent + SEP + tv : tv);
-        list = list.filter(x => !allNodes().includes(x)); if (!list.length) return toast("Pick or type a category first");
+        if (tv && $("#acKeep", ov).checked) { const t = parent ? jobType() : st.type, full = segs(parent ? parent + SEP + tv : tv); await saveMyStd(t, (t === "commercial" && parent ? full.slice(1) : full).join(SEP)); }
+        list = list.filter(x => !allNodes().includes(x)); if (!list.length) { if (tv) { close(); return toast("Saved as a standard category"); } return toast("Pick or type a category first"); }
         list.forEach(x => addCat(x)); if (parent) ctx.closed?.delete(parent); close(); toast(`Added ${list.length} categor${list.length === 1 ? "y" : "ies"}`); drawTab(); };
     } });
 }
+/* your own standard categories (shared by every job), kept in biz/categories */
+const myStd = () => window._myStd || { residential: [], commercial: [] };
+async function loadMyStd() { if (window._myStd) return window._myStd; try { const d = await fb.getOne("biz/categories"); window._myStd = { residential: d?.residential || [], commercial: d?.commercial || [] }; } catch (e) { window._myStd = { residential: [], commercial: [] }; } return window._myStd; }
+async function saveMyStd(type, path) { const m = await loadMyStd(); if (!path || m[type].includes(path)) return; m[type] = [...m[type], path].sort(); try { await fb.merge("biz/categories", { [type]: m[type] }); } catch (e) { toast("Couldn’t save the standard category"); } }
+/* every standard path for this kind of job (commercial ones sit inside a building) */
+const stdPaths = (type, bld) => { const b = cleanSeg(bld) || "Main Building";
+  return [...stdGroups(type, b).flatMap(g => g.items.map(i => i[1])), ...myStd()[type].map(x => type === "commercial" ? b + SEP + x : x)]; };
+/* category chooser: a dropdown for each level — No category, the ones in this job, the standard ones, or a new one */
 function levelEd(host, init, onChange) {
-  let lv = segs(init); if (!lv.length) lv = [""];
-  const idp = "lv" + Math.random().toString(36).slice(2, 7), names = ["Category", "Subcategory", "Sub-subcategory"];
-  const opts = i => { const have = childrenOf(i ? lv.slice(0, i).map(cleanSeg).join(SEP) : "", allNodes()).map(lastSeg), up = cleanSeg(lv[i - 1] || ""), sug = i === 0 ? ["Top View", "Overviews", "Side Views", ...RES_SLOPES, "Roof Metals", "Other Details", "Main Building"] : /slope/i.test(up) ? RES_SUBS : /roof/i.test(up) ? COM_SUBS : ["Overview", "Overviews", "Side Views", ...COM_DIRS.map(d => d + " Roof")];
-    return [...new Set([...have, ...sug])].map(o => `<option value="${esc(o)}">`).join(""); };
+  let lv = segs(init); const type = jobType(), isNew = {}, keep = {};
+  const names = ["Category", "Subcategory", "Sub-subcategory", "Level 4"];
+  const parentOf = i => lv.slice(0, i).map(cleanSeg).join(SEP);
+  const optsFor = i => { const par = parentOf(i), have = childrenOf(par, allNodes()).map(lastSeg);
+    const std = [...new Set(stdPaths(type, lv[0]).filter(p => i ? p.startsWith(par + SEP) && segs(p).length === i + 1 : segs(p).length === 1).map(lastSeg))].filter(x => !have.includes(x));
+    if (!i && type === "commercial") { const b = cleanSeg(lv[0]) || ""; if (b && !have.includes(b) && !std.includes(b)) std.unshift(b); }
+    return { have, std }; };
   const value = () => { const out = []; for (const v of lv) { const c = cleanSeg(v); if (!c) break; out.push(c); } return out.join(SEP); };
   const draw = focus => {
-    host.innerHTML = `<div class="lvwrap">${lv.map((v, i) => `<div class="lvrow" style="--d:${i}">${i ? '<span class="lvarrow">↳</span>' : ""}<label class="f">${names[i] || `Level ${i + 1}`}<input data-lv="${i}" list="${idp}_${i}" value="${esc(v)}" placeholder="${i ? "e.g. North slope" : "e.g. Building 1"}" autocomplete="off"><datalist id="${idp}_${i}">${opts(i)}</datalist></label>${i ? `<button type="button" class="icon-btn" data-lvx="${i}" aria-label="Remove this level">${ico("x")}</button>` : ""}</div>`).join("")}
-      <button type="button" class="btn sm" data-lvadd ${cleanSeg(lv[lv.length - 1]) ? "" : "disabled"}>+ Add a subcategory level</button></div>`;
-    if (focus != null) host.querySelector(`[data-lv="${focus}"]`)?.focus();
+    const rows = []; for (let i = 0; i <= Math.min(lv.length, 3); i++) { if (i && !cleanSeg(lv[i - 1])) break;
+      const v = lv[i] || "", { have, std } = optsFor(i), known = !v || have.includes(v) || std.includes(v);
+      rows.push(`<div class="lvrow" style="--d:${i}">${i ? '<span class="lvarrow">↳</span>' : ""}<${isNew[i] ? "div" : "label"} class="f">${names[i]}${isNew[i]
+        ? `<div class="row" style="gap:6px"><input class="in" data-lvin="${i}" value="${esc(v)}" placeholder="${i ? "e.g. Hail hits" : type === "commercial" ? "e.g. Building 2" : "e.g. Garage"}" style="flex:1"><button type="button" class="btn sm" data-lvback="${i}">Back to the list</button></div>
+           <span class="lvkeep"><input type="checkbox" id="${host.id || "lv"}k${i}" data-lvkeep="${i}" ${keep[i] ? "checked" : ""}><label for="${host.id || "lv"}k${i}">Make it a standard category for all ${type} jobs</label></span>`
+        : `<select class="in" data-lv="${i}"><option value="">${i ? "— None —" : "— No category —"}</option>
+            ${have.length ? `<optgroup label="In this job">${have.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</optgroup>` : ""}
+            ${std.length ? `<optgroup label="Standard (${type})">${std.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</optgroup>` : ""}
+            ${!known ? `<option selected>${esc(v)}</option>` : ""}<option value="__new">+ New category…</option></select>`}</${isNew[i] ? "div" : "label"}></div>`); }
+    host.innerHTML = `<div class="lvwrap">${rows.join("")}</div>`;
+    if (focus != null) host.querySelector(`[data-lvin="${focus}"]`)?.focus();
   };
-  host.oninput = e => { const i = e.target.dataset.lv; if (i == null) return; lv[+i] = e.target.value;
-    host.querySelector("[data-lvadd]").disabled = !cleanSeg(lv[lv.length - 1]);
-    const nx = host.querySelector(`#${idp}_${+i + 1}`); if (nx) nx.innerHTML = opts(+i + 1);
-    onChange && onChange(value()); };
-  host.onclick = e => { if (e.target.closest("[data-lvadd]")) { lv.push(""); return draw(lv.length - 1); } const x = e.target.closest("[data-lvx]"); if (x) { lv = lv.slice(0, +x.dataset.lvx); draw(); onChange && onChange(value()); } };
-  draw(); return { value, set: v => { lv = segs(v); if (!lv.length) lv = [""]; draw(); onChange && onChange(value()); } };
+  const changed = () => onChange && onChange(value());
+  host.onchange = e => { const t = e.target;
+    if (t.dataset.lv != null) { const i = +t.dataset.lv; if (t.value === "__new") { isNew[i] = true; lv[i] = ""; lv = lv.slice(0, i + 1); draw(i); return; } lv[i] = t.value; lv = lv.slice(0, i + 1); draw(); changed(); }
+    if (t.dataset.lvkeep != null) keep[+t.dataset.lvkeep] = t.checked; };
+  host.oninput = e => { const t = e.target; if (t.dataset.lvin == null) return; const i = +t.dataset.lvin; lv[i] = t.value; lv = lv.slice(0, i + 1);
+    // show the next level once a name is typed
+    const has = !!host.querySelector(`[data-lv="${i + 1}"],[data-lvin="${i + 1}"]`); if (cleanSeg(t.value) && !has && i < 3) { draw(i); host.querySelector(`[data-lvin="${i}"]`).setSelectionRange(99, 99); } changed(); };
+  host.onclick = e => { const b = e.target.closest("[data-lvback]"); if (b) { const i = +b.dataset.lvback; isNew[i] = false; keep[i] = false; lv[i] = ""; lv = lv.slice(0, i + 1); draw(); changed(); } };
+  loadMyStd().then(() => draw());
+  draw();
+  return { value, set: v => { lv = segs(v); for (const k in isNew) isNew[k] = false; draw(); changed(); },
+    // save any new ones you ticked as standard (commercial ones are saved without the building name)
+    commitStd: async () => { const segsV = segs(value()); for (const k in keep) { const i = +k; if (!keep[k] || !isNew[i] || i >= segsV.length) continue; const path = segsV.slice(0, i + 1);
+      const rel = type === "commercial" ? path.slice(1) : path; if (rel.length) await saveMyStd(type, rel.join(SEP)); } } };
 }
 function catPicker(title, init = "") {
   return new Promise(res => { let done = false, ed; const nodes = allNodes();
-    const m = modal({ title, wide: true, body: `<div class="sub" style="font-weight:600;margin-bottom:6px">Standard categories</div><div id="cpStd"></div>${nodes.length ? `<div class="sub" style="font-weight:600;margin:14px 0 6px">Categories already in this job</div><div class="cpList">${nodes.map(n => `<button type="button" class="cpItem ${n === init ? "on" : ""}" data-pick="${esc(n)}" style="padding-left:${10 + (segs(n).length - 1) * 20}px">${segs(n).length > 1 ? '<span class="lvarrow">↳</span>' : ""}${esc(lastSeg(n))}</button>`).join("")}</div><div class="sub" style="font-weight:600;margin:14px 0 6px">…or type a new one</div>` : ""}<div id="cpEd"></div><p class="mini">Leave Category blank to take the photos out of every category.</p>`,
+    const m = modal({ title, wide: true, body: `<div id="cpEd"></div><p class="mini">Pick “— No category —” to take the photos out of every category.</p>
+      <details class="cpq" ${nodes.length ? "" : "open"}><summary>Quick pick from the standard categories</summary><div id="cpStd" style="margin-top:8px"></div></details>`,
       foot: `<button class="btn" data-close>Cancel</button><button class="btn pri" id="cpOk">Move photos</button>`,
       onMount: (ov, close) => { ed = levelEd($("#cpEd", ov), init);
-        wireStd($("#cpStd", ov), { type: jobType(), bld: "", sel: new Set(init ? [init] : []), multi: false }, v => { ed.set(v); $$(".cpItem", ov).forEach(b => b.classList.toggle("on", b.dataset.pick === v)); });
-        const ok = () => { done = true; const v = ed.value(); close(); res(v); };
+        loadMyStd().then(() => wireStd($("#cpStd", ov), { type: jobType(), bld: "", sel: new Set(init ? [init] : []), multi: false }, v => { ed.set(v); }));
+        const ok = async () => { done = true; const v = ed.value(); await ed.commitStd(); close(); res(v); };
         $("#cpOk", ov).onclick = ok;
         ov.addEventListener("click", e => { const p = e.target.closest("[data-pick]"); if (p) { ed.set(p.dataset.pick); $$(".cpItem", ov).forEach(b => b.classList.toggle("on", b === p)); } });
         ov.addEventListener("input", () => { const v = ed.value(); $$(".cpItem", ov).forEach(b => b.classList.toggle("on", b.dataset.pick === v)); });
@@ -723,7 +753,7 @@ function lightbox(id, order) {
     $("#lbPos", lb).onkeydown = e => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); };
     $("#lbCap", lb).oninput = e => { p.caption = e.target.value; savePhoto(p); };
     $("#lbName", lb).oninput = e => { const ext = ((p.name || "").match(/\.[a-z0-9]{2,5}$/i) || [""])[0]; let v = e.target.value.replace(/[\\/:*?"<>|]/g, "").trim(); p.name = v && ext && !/\.[a-z0-9]{2,5}$/i.test(v) ? v + ext : v || p.name; savePhoto(p); };
-    levelEd($("#lbCatEd", lb), p.category, v => { p.category = v; savePhoto(p); });
+    const lbEd = levelEd($("#lbCatEd", lb), p.category, v => { p.category = v; savePhoto(p); lbEd?.commitStd(); });
     $("#lbHid", lb).onchange = e => { p.hidden = e.target.checked; savePhoto(p, true); };
     $("#lbCov", lb).onchange = e => { R.coverPhotoId = e.target.checked ? p.id : ""; change(); };
     $$("[data-fid]", lb).forEach(c => c.onchange = () => { const f = R.findings.find(x => x.id === c.dataset.fid); f.photoIds = c.checked ? [...new Set([...(f.photoIds || []), p.id])] : (f.photoIds || []).filter(x => x !== p.id); change(); });
