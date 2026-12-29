@@ -118,7 +118,7 @@ export const KIND_LABEL = { top: "Top View", overview: "Overviews", side: "Side 
 const vecOf = f => f && f.v >= 3 ? [f.green * 3, f.gray * 2, f.sky * 2, f.odd * 4, f.blob * 20, f.white * 20, ...f.hist.map(x => x * 2), f.sat * 3, f.tex * 15, f.gx * 15, f.gy * 15, Math.log(1 + (f.rows || 0)) / 2] : null;
 /* compare each photo with your already-sorted photos from other jobs and see which kind it looks most like */
 export function makeMatcher(lib) {
-  const L = lib.map(x => ({ k: x.kind, v: vecOf(x.f), pitch: x.pitch })).filter(x => x.v); if (L.length < 10) return null;
+  const L = lib.map(x => ({ k: x.kind, v: vecOf(x.f), pitch: x.pitch })).filter(x => x.v); if (L.length < 40) return null;
   const D = L[0].v.length, mean = new Array(D).fill(0), sd = new Array(D).fill(0);
   L.forEach(x => x.v.forEach((v, i) => mean[i] += v / L.length)); L.forEach(x => x.v.forEach((v, i) => sd[i] += (v - mean[i]) ** 2 / L.length)); sd.forEach((v, i) => sd[i] = Math.sqrt(v) || 1);
   const z = v => v.map((x, i) => (x - mean[i]) / sd[i]); L.forEach(x => x.z = z(x.v));
@@ -180,8 +180,14 @@ export function plan(photos, opts = {}) {
   const bpre = q => { const n = bName(bldOf(q)); return n ? n + SEP : ""; };
   const relOf = q => { const c = centers[bldOf(q)]; if (q.tx == null || !c) return null; return bearing(q.tx - c.x, q.ty - c.y); };
   const angled = q => isFinite(q.g.pitch) && q.g.pitch > -75 && isFinite(q.g.yaw);
-  const faceOf = q => { if (q.face != null) return q.face; if (angled(q)) return (q.g.yaw + 180 + 360) % 360; const c = centers[bldOf(q)]; if (q.x == null || !c) return null; return bearing(q.x - c.x, q.y - c.y); };
+  const byFace = q => angled(q) ? (q.g.yaw + 180 + 360) % 360 : null;
+  const byPos = q => { const c = centers[bldOf(q)]; return q.x == null || !c ? null : bearing(q.x - c.x, q.y - c.y); };
+  const byAim = q => { const c = centers[bldOf(q)]; return q.tx == null || !c ? null : bearing(q.tx - c.x, q.ty - c.y); };
+  const SIDE_FN = { face: byFace, pos: byPos, aim: byAim }, SIDE_WHY = { face: "the way the camera faced", pos: "where the drone was", aim: "where the camera was aimed" };
+  const learned = opts.sideMethod || {};
+  const faceOf = q => { if (q.face != null) return q.face; const m = learned.shingle; if (m && SIDE_FN[m]) { const b = SIDE_FN[m](q); if (b != null) return b; } return byFace(q) ?? byPos(q); };
   const howFound = q => q.faceWhy ? q.faceWhy : angled(q) ? `camera looking ${dirName((q.g.yaw + 360) % 360)}, so this side faces ${dirName(faceOf(q))}` : `taken over the ${dirName(faceOf(q))} side of the roof`;
+  const nameSide = b => { if (front == null) return null; const rel = (b - front + 360) % 360; return rel < 45 || rel >= 315 ? "Front Slope" : rel < 135 ? "Left Slope" : rel < 225 ? "Rear Slope" : "Right Slope"; };
   const slopeName = q => { const b = faceOf(q); if (b == null || front == null) return null; const rel = (b - front + 360) % 360; return rel < 45 || rel >= 315 ? "Front Slope" : rel < 135 ? "Left Slope" : rel < 225 ? "Rear Slope" : "Right Slope"; };
   const roofSec = q => { const b = faceOf(q); return b == null ? null : `${dirName(b)} Roof`; };
   // wide shots straight down: the one showing the most roof near the middle is the top view
@@ -213,7 +219,8 @@ export function plan(photos, opts = {}) {
   const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
   const roofKinds = new Set(["slope", "closeup", "square"]);
   for (const q of P) { if (q.kind !== "metals" && q.kind !== "flashing") continue; const t = tgtB(q); if (!t) continue;
-    q.face = t.b; q.faceWhy = `aimed at the ${dirName(t.b)} part of the roof`; if (t.d < 2.5) q.check = "Aimed close to the middle of the roof — check which side it's on"; }
+    const lm = learned.element && learned.element !== "aim" && SIDE_FN[learned.element](q) != null ? learned.element : null;
+    q.face = lm ? SIDE_FN[lm](q) : t.b; q.faceWhy = lm ? `going by ${SIDE_WHY[lm]} — your corrections showed that works best for vents and pipes` : `aimed at the ${dirName(t.b)} part of the roof`; if (t.d < 2.5) q.check = "Aimed close to the middle of the roof — check which side it's on"; }
   const seq = P.filter(q => roofKinds.has(q.kind) && q.t && faceOf(q) != null).sort((a, b) => a.t - b.t), runs = [];
   for (const q of seq) { const r = runs[runs.length - 1], last = r && r[r.length - 1];
     if (last && q.t - last.t <= 25000 && (!angled(q) || !angled(last) || angDiff(q.g.yaw, last.g.yaw) <= 35)) r.push(q); else runs.push([q]); }
@@ -261,6 +268,7 @@ export function plan(photos, opts = {}) {
       C(q, pre + name, q.why);
     }
   }
+  const auto = new Map(out);
   if (opts.overrides) for (const [id, cat] of opts.overrides) if (out.has(id)) { out.set(id, cat); why.set(id, "You moved this one"); }
   // order: categories in report order; side views one per direction first
   const order = [];
@@ -283,6 +291,8 @@ export function plan(photos, opts = {}) {
       side: faceOf(q) != null && ["slope", "closeup", "square", "metals"].includes(q.kind) ? `${slopeName(q) || roofSec(q) || ""} — ${howFound(q)}` : "",
       reach: q.reach != null ? `covers about ${(q.reach * 36).toFixed(1)} m of roof across` : "",
       picture: f.v ? [`${Math.round((f.green || 0) * 100)}% grass/trees`, `${Math.round((f.sky || 0) * 100)}% sky at the top`, `${Math.round((f.gray || 0) * 100)}% roof-coloured`, f.rows ? `about ${f.rows} shingle rows` : "", (f.blob || 0) > .008 || (f.white || 0) > .0062 ? "an object (vent/pipe) found" : ""].filter(Boolean).join(" · ") : "",
-      time: q.t ? new Date(q.t).toISOString().slice(11, 19) : "" }]; }));
+      time: q.t ? new Date(q.t).toISOString().slice(11, 19) : "",
+      auto: auto.get(q.p.id) || "", group: q.kind === "metals" || q.kind === "flashing" ? "element" : "shingle",
+      sides: Object.fromEntries(Object.entries(SIDE_FN).map(([k, fn]) => { const b = fn(q), sl = b == null ? null : nameSide(b); return [k, sl]; }).filter(([, v]) => v)) }]; }));
   return { facts, frontId: frontQ?.p.id || null, checks, changed, cats: cats.map(c => ({ cat: c, ids: byCat.get(c).map(q => q.p.id) })), order, why, front: front == null ? null : dirName(front), geoCount: withGeo.length, buildings: multi ? centers.length : 1 };
 }

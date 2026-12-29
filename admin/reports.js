@@ -320,6 +320,15 @@ function catsInUse() { return allNodes(); }
 /* the reasoning behind one photo's category, as rows */
 const WHY_ROWS = [["why", "Why it went here"], ["check", "⚠ Not sure about"], ["kind", "Type of photo"], ["side", "Which side"], ["flight", "Flight data"], ["place", "Where the drone was"], ["reach", "How much roof it shows"], ["picture", "What's in the picture"], ["time", "Taken at"]];
 const whyHTML = f => f ? `<dl class="whydl">${WHY_ROWS.filter(([k]) => f[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(f[k])}</dd>`).join("")}</dl>` : `<p class="sub">No reasoning saved for this photo.</p>`;
+function fixesModal() {
+  const list = ctx.photos.filter(isFix);
+  modal({ title: "Corrections in this job", wide: true,
+    body: list.length ? `<p class="sub" style="margin-top:0">Photos you moved after auto-sort placed them. Auto-sort learns from these on your next jobs: photos you corrected count extra when it compares new photos, and slope moves teach it which way of telling the side works best for you.</p><div class="whylist">${list.map(p => `<div class="whyrow"><img src="${esc(p.thumbUrl)}" alt="" loading="lazy"><div><b>${esc(p.name || "")}</b><div class="fixline"><s>${esc(nice(p.sortAuto))}</s> → <b>${esc(nice(p.category))}</b></div>${p.sortWhy ? `<details><summary class="sub">What auto-sort went by</summary>${whyHTML(p.sortWhy)}</details>` : ""}<button class="btn sm" data-unfix="${esc(p.id)}" style="margin-top:6px">Put it back where auto-sort had it</button></div></div>`).join("")}</div>`
+      : `<div class="empty">No corrections yet. When you move a photo that auto-sort placed, it shows up here and auto-sort learns from it.</div>`,
+    foot: `<button class="btn" data-close>Close</button>`,
+    onMount: (ov, close) => { ov.addEventListener("click", async e => { const b = e.target.closest("[data-unfix]"); if (!b) return; const p = ctx.photos.find(x => x.id === b.dataset.unfix); if (!p) return;
+      try { await fb.merge(`reports/${ctx.id}/photos/${p.id}`, { category: p.sortAuto }); p.category = p.sortAuto; b.closest(".whyrow").remove(); toast("Put back"); } catch (err) { toast("Couldn’t save — check your connection"); } }); } });
+}
 function whyAllModal(res) {
   const ids = res.cats.flatMap(c => c.ids);
   modal({ title: "Why each photo was sorted where it was", wide: true,
@@ -347,13 +356,16 @@ function autoSortModal() {
       <label class="f" id="asFrontF">Front of the house faces<select id="asFront"><option value="auto">Auto</option>${FRONT_OPTS.map(d => `<option>${d}</option>`).join("")}</select></label></div>
       <label class="chk" style="margin-top:10px"><input type="checkbox" id="asLib" ${state.reports.length > 1 ? "checked" : "disabled"}> Double-check against my sorted photos from other jobs</label>
       <div id="asBody" style="margin-top:12px"><div class="sub">Reading flight data…</div></div>`,
-    foot: `<span class="sub" id="asNote" style="margin-right:auto"></span><button class="btn" id="asWhy" disabled>Why? Show the reasoning</button><button class="btn" data-close>Cancel</button><button class="btn pri" id="asGo" disabled>Apply</button>`,
+    foot: `<span class="sub" id="asNote" style="margin-right:auto"></span><button class="btn" id="asFix">Corrections${ctx.photos.filter(isFix).length ? ` (${ctx.photos.filter(isFix).length})` : ""}</button><button class="btn" id="asWhy" disabled>Why? Show the reasoning</button><button class="btn" data-close>Cancel</button><button class="btn pri" id="asGo" disabled>Apply</button>`,
     onMount: async (ov, close) => {
-      let res = null, busy = false, matcher = null; const overrides = new Map(), hints = new Map(), open = new Set(); const who = () => $("#asWho", ov).value === "all" ? all : unc;
+      let res = null, busy = false, matcher = null, sideL = null; const overrides = new Map(), hints = new Map(), open = new Set();
+      // photos you already corrected keep your choice when re-sorting
+      const fixed = ctx.photos.filter(isFix); fixed.forEach(p => overrides.set(p.id, p.category)); const who = () => $("#asWho", ov).value === "all" ? all : unc;
       const draw = () => {
         const list = who(); if (!list.length) { $("#asBody", ov).innerHTML = `<div class="empty">No photos to sort.</div>`; return; }
         $("#asFrontF", ov).style.display = $("#asLay", ov).value === "residential" ? "" : "none";
-        res = sortPlan(list, { layout: $("#asLay", ov).value, front: $("#asFront", ov).value, buildingName: B?.name, matcher: $("#asLib", ov).checked ? matcher : null, overrides, hints, frontPhoto: ctx.R.sortFront || null });
+        res = sortPlan(list, { layout: $("#asLay", ov).value, front: $("#asFront", ov).value, buildingName: B?.name, matcher: $("#asLib", ov).checked ? matcher : null, overrides, hints, frontPhoto: ctx.R.sortFront || null, sideMethod: $("#asLib", ov).checked ? sideL?.method : null });
+        fixed.forEach(p => { if (overrides.get(p.id) === p.category && res.facts?.get(p.id)) { const f = res.facts.get(p.id); f.why = `You corrected this before (auto-sort said ${nice(p.sortAuto)}) — keeping your choice`; } });
         const th = id => { const p = ctx.photos.find(x => x.id === id); return p ? `<button type="button" class="asp ${overrides.has(id) || hints.has(id) ? "you" : ""}" data-asp="${esc(id)}" title="${esc((p.name || "") + " — " + (res.why.get(id) || "") + " · click to move it")}"><img src="${esc(p.thumbUrl)}" alt="" loading="lazy"></button>` : ""; };
         const chk = [...(res.checks || new Map()).keys()].filter(id => !overrides.has(id) && !hints.has(id));
         const chkRow = chk.length ? `<div class="asrow aschk"><div class="ash"><b>⚠ Check which side these are on</b><span class="n">${chk.length}</span><small style="color:#7a5a00">Their flight data didn't clearly say — click one to move it, or leave it if it's right. They're also shown in their category below.</small></div><div class="asth">${chk.map(id => th(id).replace('title="', `title="${esc((res.checks.get(id) || "") + " — now in " + nice(res.cats.find(c => c.ids.includes(id))?.cat || ""))} · `)).join("")}</div></div>` : "";
@@ -361,7 +373,7 @@ function autoSortModal() {
         const sides = (res.cats.find(c => /Side Views$/.test(c.cat))?.ids || []);
         const frontRow = $("#asLay", ov).value === "residential" && sides.length && $("#asFront", ov).value === "auto" ? `<div class="asrow asfront"><div class="ash"><b>Which photo shows the front of the house?</b><small>Slopes are named from the front. Click the side view that shows the front if the marked one isn't it.</small></div><div class="asth">${sides.map(id => { const p = ctx.photos.find(x => x.id === id); return p ? `<button type="button" class="asp ${id === res.frontId ? "front" : ""}" data-asfront="${esc(id)}" title="${esc(p.name || "")}"><img src="${esc(p.thumbUrl)}" alt="" loading="lazy">${id === res.frontId ? "<em>Front</em>" : ""}</button>` : ""; }).join("")}</div></div>` : "";
         $("#asBody", ov).innerHTML = `<div class="asl">${frontRow}${chkRow}${res.cats.map(c => `<div class="asrow"><div class="ash"><b>${esc(nice(c.cat))}</b><span class="n">${c.ids.length}</span></div><div class="asth">${(open.has(c.cat) ? c.ids : c.ids.slice(0, 14)).map(th).join("")}${c.ids.length > 14 && !open.has(c.cat) ? `<button type="button" class="more" data-asmore="${esc(c.cat)}">+${c.ids.length - 14} more</button>` : ""}</div></div>`).join("")}</div>
-          <p class="mini">${res.geoCount ? `Flight data found on ${res.geoCount} of ${list.length} photos.${res.front && $("#asLay", ov).value === "residential" ? ` Front of the house worked out as <b>${esc(res.front)}</b> — change it above if that's wrong.` : ""}${res.buildings > 1 ? ` Found ${res.buildings} buildings — rename them after.` : ""}` : `<b>No flight data found</b> — sorted by the pictures only, so close-ups can't be split by slope. Upload the photos straight off the drone to get slopes and side views sorted too.`} ${$("#asLib", ov).checked ? (matcher ? ` Double-checked against ${matcher.size} sorted photos (${matcher.jobs} other ${$("#asLay", ov).value} job${matcher.jobs === 1 ? "" : "s"}${matcher.own ? ` + ${matcher.own} you sorted in this job` : ""})${res.changed ? ` — <b>${res.changed} moved</b> because they looked more like a different category` : " — nothing needed moving"}.` : ` Not enough sorted photos in your other ${$("#asLay", ov).value} jobs to double-check yet — it gets better as you sort more jobs.`) : ""} Hover a photo to see why it went there, or click it to move it — moving one between Test Square and Close-ups re-splits that slope around it. Side Views are put in Front, Front-Right, Right… order. Nothing moves until you click Sort, and you can undo it after.</p>`;
+          <p class="mini">${res.geoCount ? `Flight data found on ${res.geoCount} of ${list.length} photos.${res.front && $("#asLay", ov).value === "residential" ? ` Front of the house worked out as <b>${esc(res.front)}</b> — change it above if that's wrong.` : ""}${res.buildings > 1 ? ` Found ${res.buildings} buildings — rename them after.` : ""}` : `<b>No flight data found</b> — sorted by the pictures only, so close-ups can't be split by slope. Upload the photos straight off the drone to get slopes and side views sorted too.`} ${$("#asLib", ov).checked ? (matcher ? ` Double-checked against ${matcher.size} sorted photos (${matcher.jobs} other ${$("#asLay", ov).value} job${matcher.jobs === 1 ? "" : "s"}${matcher.own ? ` + ${matcher.own} you sorted in this job` : ""})${res.changed ? ` — <b>${res.changed} moved</b> because they looked more like a different category` : " — nothing needed moving"}.` : ` Not enough sorted photos in your other ${$("#asLay", ov).value} jobs to double-check yet — it gets better as you sort more jobs.`) : ""} ${sideL?.fixes ? ` Learning from <b>${sideL.fixes} correction${sideL.fixes === 1 ? "" : "s"}</b> you've made${Object.keys(sideL.method || {}).length ? ` — for ${Object.entries(sideL.method).map(([g, m]) => `${g === "element" ? "vents and pipes" : "shingle photos"} it now goes by ${({ face: "the way the camera faced", pos: "where the drone was", aim: "where the camera was aimed" })[m]}`).join(", ")}` : ""}.` : ""}${fixed.length ? ` ${fixed.length} photo${fixed.length === 1 ? "" : "s"} you corrected keep your choice.` : ""} Hover a photo to see why it went there, or click it to move it — moving one between Test Square and Close-ups re-splits that slope around it. Side Views are put in Front, Front-Right, Right… order. Nothing moves until you click Sort, and you can undo it after.</p>`;
         $("#asGo", ov).disabled = false; $("#asWhy", ov).disabled = false; $("#asGo", ov).textContent = `Sort ${list.length} photo${list.length === 1 ? "" : "s"}`;
       };
       const run = async () => { if (busy) return; busy = true; $("#asGo", ov).disabled = true; const list = who();
@@ -369,7 +381,8 @@ function autoSortModal() {
         if ($("#asLib", ov).checked) { try { const lib = await sortLibrary($("#asLay", ov).value, (n, t, what) => { const b = $("#asBody", ov); if (b) b.innerHTML = `<div class="sub">${what}… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; });
           // photos you've already sorted in this job count too
           const own = ctx.photos.filter(p => p.category && !list.includes(p) && (p.sortPix?.v || 0) >= 3 && catKind(p.category)).map(p => ({ kind: catKind(p.category), f: p.sortPix, pitch: p.sortGeo?.pitch }));
-          matcher = makeMatcher([...lib.items, ...own]); if (matcher) { matcher.jobs = lib.jobs; matcher.own = own.length; } } catch (e) { matcher = null; } }
+          matcher = makeMatcher([...lib.items, ...own]); if (matcher) { matcher.jobs = lib.jobs; matcher.own = own.length; }
+          sideL = learnSides([...lib.others, ...ctx.photos.filter(p => !list.includes(p) || isFix(p))]); sideL.fixes = lib.fixes + fixed.length; } catch (e) { matcher = null; } }
         busy = false; if (!document.body.contains(ov)) return; draw(); if (failed) $("#asNote", ov).textContent = `${failed} photo${failed === 1 ? "" : "s"} couldn't be read fully`; };
       // click a photo in the preview to put it somewhere else; moving one between Test Square and Close-ups re-splits that slope around it
       $("#asBody", ov).addEventListener("click", e => {
@@ -388,6 +401,7 @@ function autoSortModal() {
         menu(b, items); const pop = b.parentElement.querySelector(".menu-pop"); if (pop) { const r = b.getBoundingClientRect(); document.body.appendChild(pop);
           Object.assign(pop.style, { position: "fixed", zIndex: 90, right: "auto", top: Math.min(r.bottom + 4, innerHeight - pop.offsetHeight - 8) + "px", left: Math.min(r.left, innerWidth - pop.offsetWidth - 8) + "px", maxHeight: "60vh", overflow: "auto" }); } });
       $("#asWhy", ov).onclick = () => res && whyAllModal(res);
+      $("#asFix", ov).onclick = () => fixesModal();
       $("#asWho", ov).onchange = run; $("#asLib", ov).onchange = () => $("#asLib", ov).checked && !matcher ? run() : draw(); $("#asLay", ov).onchange = () => { matcher = null; $("#asLib", ov).checked ? run() : draw(); }; $("#asFront", ov).onchange = draw;
       $("#asGo", ov).onclick = async () => {
         if (!res) return; const list = who(), ids = new Set(list.map(p => p.id)), b = $("#asGo", ov); b.disabled = true; b.textContent = "Sorting…";
@@ -395,7 +409,7 @@ function autoSortModal() {
         ctx.sortUndo = ctx.photos.map(p => ({ id: p.id, category: p.category || "", order: p.order ?? 0 }));
         // sorted photos go in report order; the rest keep their place after them
         const rest = ctx.photos.filter(p => !ids.has(p.id)), seq = [...res.order.map(id => ctx.photos.find(p => p.id === id)).filter(Boolean), ...rest];
-        try { await fb.putMany(seq.map((p, i) => { const n = { ...p, order: i }; if (catOf.has(p.id)) { n.category = catOf.get(p.id); const f = res.facts?.get(p.id); if (f) n.sortWhy = Object.fromEntries(WHY_ROWS.map(([k]) => [k, f[k] || ""]).filter(([, v]) => v)); } return { path: `reports/${ctx.id}/photos/${p.id}`, data: n }; }));
+        try { await fb.putMany(seq.map((p, i) => { const n = { ...p, order: i }; if (catOf.has(p.id)) { n.category = catOf.get(p.id); const f = res.facts?.get(p.id); if (f) { n.sortWhy = Object.fromEntries(WHY_ROWS.map(([k]) => [k, f[k] || ""]).filter(([, v]) => v)); if (!isFix(p) || !overrides.has(p.id)) n.sortAuto = f.auto; n.sortSides = f.sides; n.sortGroup = f.group; } } return { path: `reports/${ctx.id}/photos/${p.id}`, data: n }; }));
           close(); toast(`Sorted ${list.length} photo${list.length === 1 ? "" : "s"} into ${res.cats.length} categor${res.cats.length === 1 ? "y" : "ies"}`); if (ctx.R.shared) publishSoon(); }
         catch (e) { ctx.sortUndo = null; b.disabled = false; b.textContent = "Try again"; toast("Couldn’t save — check your connection"); }
       };
@@ -406,17 +420,32 @@ function autoSortModal() {
 const repType = r => state.jobs.find(x => x.id === r.jobId)?.propType || ((r.buildings || []).some(b => b.scope === "residential") ? "residential" : "");
 /* a job with no type set: tell from how its photos were sorted */
 const typeFromCats = ps => { let r = 0, c = 0; ps.forEach(p => { const x = p.category || ""; if (/slope|test square|roof metals/i.test(x)) r++; if (/elements|close up sequence|anomal|gutters|(north|south|east|west)[a-z ]* roof/i.test(x)) c++; }); return r > c ? "residential" : c > r ? "commercial" : ""; };
+/* a correction: auto-sort put the photo somewhere and you moved it */
+const isFix = p => !!(p && p.sortAuto && p.category && p.category !== p.sortAuto);
+const slopeOf = c => (String(c || "").match(/(Front|Right|Rear|Left) Slope/) || [])[0] || null;
+/* which way of telling the side has matched your final sorting most often — for shingle photos and for vents/pipes */
+function learnSides(photos) {
+  const out = {}, info = {};
+  for (const grp of ["shingle", "element"]) { const t = { face: [0, 0], pos: [0, 0], aim: [0, 0] };
+    photos.forEach(p => { const fin = slopeOf(p.category); if (!fin || !p.sortSides || (p.sortGroup || "shingle") !== grp) return; for (const k in t) if (p.sortSides[k]) { t[k][1]++; if (p.sortSides[k] === fin) t[k][0]++; } });
+    const def = grp === "element" ? "aim" : "face", acc = k => t[k][1] >= 8 ? t[k][0] / t[k][1] : null, best = Object.keys(t).filter(k => acc(k) != null).sort((a, b) => acc(b) - acc(a))[0];
+    info[grp] = Object.fromEntries(Object.keys(t).map(k => [k, t[k]])); if (best && best !== def && (acc(def) == null || acc(best) >= acc(def) + .1)) out[grp] = best; }
+  return { method: out, info };
+}
 async function sortLibrary(type, onProg) {
   const ck = window._sortLib?.[type]; if (ck && Date.now() - ck.at < 30 * 60e3) return ck;
   // residential jobs only learn from residential jobs, commercial only from commercial
   const reps = state.reports.filter(r => r.id !== ctx.id && (repType(r) || "?") !== (type === "residential" ? "commercial" : "residential")).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30), pool = {};
   let done = 0; onProg(0, reps.length, "Looking through your other jobs");
-  await Promise.all(reps.map(async r => { try { const ps = await fb.getAll(`reports/${r.id}/photos`); if ((repType(r) || typeFromCats(ps)) !== type) { r._skip = 1; return; } r._skip = 0; ps.forEach(p => { const k = catKind(p.category); if (k && !p.hidden) (pool[k] ||= []).push({ p, rid: r.id }); }); } catch (e) {} onProg(++done, reps.length, "Looking through your other jobs"); }));
-  const pick = []; for (const k in pool) { const a = pool[k].sort((x, y) => ((y.p.sortPix?.v || 0) >= 3) - ((x.p.sortPix?.v || 0) >= 3) || Math.random() - .5); pick.push(...a.slice(0, 40).map(x => ({ ...x, kind: k }))); }
+  await Promise.all(reps.map(async r => { try { const ps = await fb.getAll(`reports/${r.id}/photos`); if ((repType(r) || typeFromCats(ps)) !== type) { r._skip = 1; return; } r._skip = 0; (r._all = ps); ps.forEach(p => { const k = catKind(p.category); if (k && !p.hidden) (pool[k] ||= []).push({ p, rid: r.id }); }); } catch (e) {} onProg(++done, reps.length, "Looking through your other jobs"); }));
+  const pick = []; for (const k in pool) { const a = pool[k].sort((x, y) => (isFix(y.p) - isFix(x.p)) || ((y.p.sortPix?.v || 0) >= 3) - ((x.p.sortPix?.v || 0) >= 3) || Math.random() - .5); pick.push(...a.slice(0, 40).map(x => ({ ...x, kind: k }))); }
   let i = 0, n = 0; const need = pick.filter(x => (x.p.sortPix?.v || 0) < 3);
   const work = async () => { while (i < need.length) { const x = need[i++]; try { x.p.sortPix = await pixelFeatures(x.p.thumbUrl || x.p.webUrl); fb.merge(`reports/${x.rid}/photos/${x.p.id}`, { sortPix: x.p.sortPix }).catch(() => {}); } catch (e) {} onProg(++n, need.length, "Learning from your sorted photos"); } };
   await Promise.all([work(), work(), work(), work()]);
-  const lib = { at: Date.now(), items: pick.filter(x => (x.p.sortPix?.v || 0) >= 3).map(x => ({ kind: x.kind, f: x.p.sortPix, pitch: x.p.sortGeo?.pitch })), jobs: reps.filter(r => !r._skip).length };
+  // photos you corrected count three times, so the matcher leans on them
+  const items = pick.filter(x => (x.p.sortPix?.v || 0) >= 3).flatMap(x => { const it = { kind: x.kind, f: x.p.sortPix, pitch: x.p.sortGeo?.pitch }; return isFix(x.p) && catKind(x.p.sortAuto) !== x.kind ? [it, it, it] : [it]; });
+  const others = reps.filter(r => !r._skip).flatMap(r => r._all || []);
+  const lib = { at: Date.now(), items, jobs: reps.filter(r => !r._skip).length, others, fixes: others.filter(isFix).length };
   (window._sortLib ||= {})[type] = lib; return lib;
 }
 async function undoAutoSort() {
@@ -778,7 +807,8 @@ function lightbox(id, order) {
       <label class="f">File name <small>(used when your client downloads it)</small><input id="lbName" value="${esc(p.name || "")}"></label>
       <label class="f">Caption<textarea id="lbCap" rows="3" placeholder="What does this photo show?">${esc(p.caption || "")}</textarea></label>
       <div id="lbCatEd"></div>
-      ${p.sortWhy ? `<details class="whybox"><summary>Why auto-sort put it here</summary>${whyHTML(p.sortWhy)}</details>` : ""}
+      ${isFix(p) ? `<div class="fixnote">You corrected this: auto-sort had it in <b>${esc(nice(p.sortAuto))}</b>. Auto-sort learns from this.</div>` : ""}
+      ${p.sortWhy ? `<details class="whybox"><summary>${isFix(p) ? "What auto-sort went by" : "Why auto-sort put it here"}</summary>${whyHTML(p.sortWhy)}</details>` : ""}
       <label class="chk"><input type="checkbox" id="lbCov" ${p.id === R.coverPhotoId ? "checked" : ""}> Use as the cover photo</label>
       <label class="chk"><input type="checkbox" id="lbHid" ${p.hidden ? "checked" : ""}> Hide from the client <small class="sub">(untick to show it again)</small></label>
       ${(R.findings || []).length ? `<div><div class="sub" style="font-weight:600;margin-bottom:6px">Shown in findings</div>${R.findings.map((f, k) => `<label class="chk" style="margin-bottom:4px"><input type="checkbox" data-fid="${esc(f.id)}" ${(f.photoIds || []).includes(p.id) ? "checked" : ""}> ${k + 1}. ${esc(f.title || "Finding")}</label>`).join("")}</div>` : ""}
