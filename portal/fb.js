@@ -3,7 +3,7 @@ import { firebaseConfig, SITE_URL } from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut as fbSignOut, sendPasswordResetEmail, setPersistence, browserLocalPersistence }
   from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch }
+import { getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSnapshot, writeBatch }
   from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject, updateMetadata }
   from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
@@ -31,6 +31,7 @@ export const resetPassword = email => sendPasswordResetEmail(auth, email);
 const dref = path => doc(db, ...path.split("/"));
 export async function getOne(path) { const s = await getDoc(dref(path)); return s.exists() ? unwrap(s.data()) : null; }
 export const put = (path, data) => setDoc(dref(path), clean(data));
+export async function getAll(path) { const s = await getDocs(collection(db, ...path.split("/"))); return s.docs.map(d => unwrap(d.data())); }
 export const merge = (path, data) => setDoc(dref(path), clean(data), { merge: true });
 export const remove = path => deleteDoc(dref(path));
 export function watch(path, cb, onErr) {
