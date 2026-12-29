@@ -24,7 +24,8 @@ function exifInfo(b) {
       const ifd = (off, cb) => { if (t + off + 2 > b.length) return; const c = u16(off); for (let k = 0; k < c; k++) { const e = off + 2 + k * 12; if (t + e + 12 > b.length) return; cb(u16(e), u16(e + 2), u32(e + 4), e + 8); } };
       let gps = 0, ex = 0;
       ifd(u32(4), (tag, ty, cnt, vo) => { if (tag === 0x8825) gps = u32(vo); if (tag === 0x8769) ex = u32(vo); });
-      if (ex) ifd(ex, (tag, ty, cnt, vo) => { if (tag === 0x9003 && cnt >= 19) { const o = u32(vo); let s = ""; for (let k = 0; k < 19; k++) s += String.fromCharCode(b[t + o + k]); out.time = s; } });
+      if (ex) ifd(ex, (tag, ty, cnt, vo) => { if (tag === 0x9003 && cnt >= 19) { const o = u32(vo); let s = ""; for (let k = 0; k < 19; k++) s += String.fromCharCode(b[t + o + k]); out.time = s; }
+        if (tag === 0xa405) out.f35 = u16(vo); if (tag === 0x920a) out.focal = rat(u32(vo)); if (tag === 0xa404) out.zoom = rat(u32(vo)); });
       if (gps) { const g = {}; ifd(gps, (tag, ty, cnt, vo) => { if (tag === 1 || tag === 3) g[tag] = String.fromCharCode(b[t + vo]); if (tag === 2 || tag === 4) { const o = u32(vo); g[tag] = rat(o) + rat(o + 8) / 60 + rat(o + 16) / 3600; } if (tag === 6) g[6] = rat(u32(vo)); });
         if (g[2] && g[4]) { out.lat = g[2] * (g[1] === "S" ? -1 : 1); out.lon = g[4] * (g[3] === "W" ? -1 : 1); if (g[6]) out.absAlt = g[6]; } }
       break;
@@ -50,7 +51,8 @@ export async function readMeta(src, name) {
   if (isFinite(x.yaw)) g.yaw = +x.yaw.toFixed(1);
   const tm = e.time && e.time.match(/(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
   g.t = tm ? Date.UTC(+tm[1], tm[2] - 1, +tm[3], +tm[4], +tm[5], +tm[6]) : nameTime(name);
-  g.v = 1; return g;
+  if (e.f35) g.f35 = e.f35; if (e.focal) g.focal = +e.focal.toFixed(2); if (e.zoom && e.zoom > 1) g.zoom = +e.zoom.toFixed(2);
+  g.v = 2; return g;
 }
 
 /* ---------- reading the picture ---------- */
@@ -194,12 +196,21 @@ export function plan(photos, opts = {}) {
   let changed = 0;
   if (opts.matcher) for (const q of P) { const m = opts.matcher.match(q.f, q.g.pitch); if (!m || m.kind === q.kind) continue;
     if (m.share >= .7 && m.n >= 5 && !(q.kind === "top" && m.kind === "overview")) { q.why = `Matched ${m.n} of 7 similar photos from your other jobs (${KIND_LABEL[m.kind]}) — the rules said ${KIND_LABEL[q.kind]}`; q.kind = m.kind; q.matched = 1; changed++; } }
-  // 3) test squares vs close-ups: on each slope, the wider shots (more height or more shingle rows) are the test-area photos
+  // 3) test squares vs close-ups: on each slope, the wider shots are the test-area photos and the tight ones are the close-ups.
+  //    "Wider" is judged by how much roof fits in the frame: height ÷ lens zoom when the drone saved them, otherwise the number of shingle rows in the picture.
+  // split at the clearest break, with the wider group no bigger than the tight one (usually one test-area shot and several close-ups)
+  const twoGroups = vals => { const srt = vals.map(v => Math.log(v)).sort((a, b) => a - b); let best = null;
+    for (let i = Math.ceil(srt.length / 2); i < srt.length; i++) { const lo = srt.slice(0, i), hi = srt.slice(i), m1 = lo.reduce((a, b) => a + b, 0) / lo.length, m2 = hi.reduce((a, b) => a + b, 0) / hi.length;
+      const gap = Math.exp(srt[i] - srt[i - 1]), ratio = Math.exp(m2 - m1); if (ratio >= 1.4 && gap >= 1.2 && (!best || gap > best.gap)) best = { cut: (srt[i - 1] + srt[i]) / 2, ratio, gap }; }
+    return best; };
+  const measures = [
+    { ok: q => isFinite(q.g.alt) && q.g.alt > 0 && (q.g.f35 || q.g.focal), val: q => q.g.alt / ((q.g.f35 || q.g.focal * 4.5) * (q.g.zoom || 1)), why: "Shows more of the roof than the other close-ups (height and lens zoom)" },
+    { ok: q => isFinite(q.g.alt) && q.g.alt > 0, val: q => q.g.alt, why: "Taken higher than the other close-ups" },
+    { ok: q => q.f.rows > 1, val: q => q.f.rows, why: "Shows more shingle rows than the other close-ups" }];
   if (res) { const bySl = new Map(); P.filter(q => q.kind === "closeup" && !q.matched).forEach(q => { const k = slopeName(q) || "?"; if (!bySl.has(k)) bySl.set(k, []); bySl.get(k).push(q); });
-    for (const list of bySl.values()) { if (list.length < 3) continue; const useAlt = list.every(q => isFinite(q.g.alt)), val = q => useAlt ? q.g.alt : q.f.rows || 0;
-      const vs = list.map(val); if (vs.some(v => !v)) continue; const srt = [...list].sort((a, b) => val(a) - val(b)); let bi = -1, br = 1;
-      for (let i = 0; i < srt.length - 1; i++) { const r = val(srt[i + 1]) / Math.max(.01, val(srt[i])); if (r > br) { br = r; bi = i; } }
-      if (br >= (useAlt ? 1.3 : 1.35)) srt.slice(bi + 1).forEach(q => { q.kind = "square"; q.why = useAlt ? `Taken higher than the other close-ups (${q.g.alt} m) — the test-area photo` : "Shows more shingle rows than the other close-ups — the test-area photo"; }); } }
+    for (const list of bySl.values()) { if (list.length < 2) continue;
+      for (const m of measures) { const use = list.filter(m.ok); if (use.length < Math.max(2, list.length * .8)) continue; const g = twoGroups(use.map(m.val)); if (!g) continue;
+        use.forEach(q => { if (Math.log(m.val(q)) > g.cut) { q.kind = "square"; q.why = m.why + " — the test-area photo"; } else q.why = "Tight shingle close-up"; }); break; } } }
   // 4) the category name for each kind
   for (const q of P) {
     const pre = bpre(q), k = q.kind;

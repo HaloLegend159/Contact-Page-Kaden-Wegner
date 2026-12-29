@@ -319,9 +319,9 @@ const inFilt = (p, f) => !f.size || [...f].some(k => k === "_none" ? !p.category
 function catsInUse() { return allNodes(); }
 /* ---------- auto-sort: flight data + simple picture measurements, no AI ---------- */
 async function analyzePhotos(list, onProg) {
-  let i = 0, failed = 0; const todo = list.filter(p => !p.sortGeo || !p.sortPix || (p.sortPix.v || 1) < 3);
+  let i = 0, failed = 0; const todo = list.filter(p => !p.sortGeo || (p.sortGeo.v || 1) < 2 || !p.sortPix || (p.sortPix.v || 1) < 3);
   const work = async () => { while (i < todo.length) { const p = todo[i++];
-    if (!p.sortGeo) { try { p.sortGeo = await readMeta(p.origUrl || p.webUrl, p.name); } catch (e) { p.sortGeo = { t: 0, v: 1, err: 1 }; failed++; } }
+    if (!p.sortGeo || (p.sortGeo.v || 1) < 2) { try { p.sortGeo = await readMeta(p.origUrl || p.webUrl, p.name); } catch (e) { p.sortGeo = { t: 0, v: 1, err: 1 }; failed++; } }
     if (!p.sortPix || (p.sortPix.v || 1) < 3) { try { p.sortPix = await pixelFeatures(p.thumbUrl || p.webUrl); } catch (e) { failed++; } }
     onProg(list.length - todo.length + i, list.length); } };
   await Promise.all([work(), work(), work(), work()]);
