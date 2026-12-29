@@ -498,3 +498,7 @@ a.ev{text-decoration:none;display:block}
 .jkind{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;vertical-align:2px;background:#eef2f7;color:#334}
 .jkind.residential{background:#e7f4ec;color:#1d6b3a}.jkind.commercial{background:#e8effc;color:#1a4fa8}
 #jSub .jkind{margin:0 8px 0 0}
+.stdg{display:grid;gap:6px;max-height:44vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px}
+.stdrow{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center}.stdrow b{font-size:13px}
+.stdc{display:flex;flex-wrap:wrap;gap:4px}.stdc .chip{min-height:30px;font-size:13px}
+@media (max-width:640px){.stdrow{grid-template-columns:1fr}}
