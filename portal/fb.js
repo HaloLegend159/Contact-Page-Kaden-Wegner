@@ -16,7 +16,10 @@ if (configured) {
   auth = getAuth(app); db = getFirestore(app); st = getStorage(app);
   setPersistence(auth, browserLocalPersistence).catch(() => {});
 }
-const clean = o => JSON.parse(JSON.stringify(o ?? null)); // drops undefined, which Firestore rejects
+/* Firestore can't store a list inside a list (like the corners of each roof highlight), so those are wrapped on the way in and unwrapped on the way out */
+const wrapArr = v => Array.isArray(v) ? v.map(x => Array.isArray(x) ? { __list: wrapArr(x) } : wrapArr(x)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, wrapArr(x)])) : v;
+const unwrap = v => Array.isArray(v) ? v.map(unwrap) : v && typeof v === "object" ? (Array.isArray(v.__list) && Object.keys(v).length === 1 ? unwrap(v.__list) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unwrap(x)]))) : v;
+const clean = o => wrapArr(JSON.parse(JSON.stringify(o ?? null))); // drops undefined, which Firestore rejects
 
 /* auth */
 export const onUser = cb => configured ? onAuthStateChanged(auth, cb) : (cb(null), () => {});
@@ -26,13 +29,13 @@ export const resetPassword = email => sendPasswordResetEmail(auth, email);
 
 /* firestore */
 const dref = path => doc(db, ...path.split("/"));
-export async function getOne(path) { const s = await getDoc(dref(path)); return s.exists() ? s.data() : null; }
+export async function getOne(path) { const s = await getDoc(dref(path)); return s.exists() ? unwrap(s.data()) : null; }
 export const put = (path, data) => setDoc(dref(path), clean(data));
 export const merge = (path, data) => setDoc(dref(path), clean(data), { merge: true });
 export const remove = path => deleteDoc(dref(path));
 export function watch(path, cb, onErr) {
   return onSnapshot(collection(db, ...path.split("/")),
-    snap => cb(snap.docs.map(d => d.data()), snap.metadata.fromCache), onErr);
+    snap => cb(snap.docs.map(d => unwrap(d.data())), snap.metadata.fromCache), onErr);
 }
 export async function putMany(items) { // [{path,data}] in chunks of 400
   for (let i = 0; i < items.length; i += 400) {
