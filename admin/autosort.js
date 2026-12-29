@@ -145,7 +145,10 @@ export function plan(photos, opts = {}) {
   P.forEach(q => {
     q.roof = (q.f.green ?? 1) < .06;                         // nothing but roof in the picture
     q.nadir = isFinite(q.g.pitch) ? q.g.pitch <= -70 : !(q.f.sky > .12);
-    q.metal = q.roof && (q.f.blob > .012 || q.f.white > .0062);
+    q.metal = q.roof && (q.f.blob > .008 || q.f.white > .0062);
+    // how much roof the photo covers: distance to the roof (height above it ÷ camera tilt) ÷ lens length. 24mm wide shots cover about 3× what 70mm zoom shots do
+    const lens = (q.g.f35 || (q.g.focal ? q.g.focal * 4.5 : 0)) * (q.g.zoom || 1);
+    q.reach = isFinite(q.g.alt) && lens ? Math.max(1, q.g.alt - 4) / Math.max(.3, Math.sin(Math.abs(isFinite(q.g.pitch) ? q.g.pitch : -90) / R2D)) / lens : null;
     if (geoOk(q)) {
       q.x = (q.g.lon - lon0) * cosL * 111320; q.y = (q.g.lat - lat0) * 110540;
       q.tx = q.x; q.ty = q.y;
@@ -187,10 +190,12 @@ export function plan(photos, opts = {}) {
   for (const q of P) {
     if (topSet.has(q)) { q.kind = "top"; q.why = "Straight down, whole roof in view"; continue; }
     if (!q.roof && q.nadir && !slopeShots.includes(q)) { q.kind = "overview"; q.why = "Wide shot straight down"; continue; }
-    if (!q.roof && !q.nadir && !slopeShots.includes(q)) { const far = q.f.sky > .35 || (q.x != null && centers[bldOf(q)] && Math.hypot(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y) > 70); q.kind = far ? "overview" : "side"; q.why = far ? "Wide angled shot with the horizon" : "Angled shot of the building"; continue; }
-    if (q.roof && (isFinite(q.g.pitch) ? q.g.pitch > -35 : q.f.sky > .04)) { q.kind = "other"; q.why = "Close angled shot (trim, siding or edge)"; continue; }
+    if (!q.roof && !q.nadir && !slopeShots.includes(q)) { if (isFinite(q.g.alt) && q.g.alt <= 13) { q.kind = "other"; q.why = `Low angled shot (${q.g.alt} m) — chimney, eave, gutter or siding`; continue; } const far = (isFinite(q.g.alt) && q.g.alt >= 45) || q.f.sky > .35 || (q.x != null && centers[bldOf(q)] && Math.hypot(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y) > 70); q.kind = far ? "overview" : "side"; q.why = far ? "Wide angled shot with the horizon" : "Angled shot of the building"; continue; }
     if (q.metal) { q.kind = "metals"; q.why = "Vent or pipe found"; continue; }
+    if (q.roof && (isFinite(q.g.pitch) ? q.g.pitch > -35 : q.f.sky > .3)) { q.kind = "other"; q.why = "Close angled shot (trim, siding or edge)"; continue; }
     if (slopeShots.includes(q)) { q.kind = "slope"; q.why = "Roof slope"; continue; }
+    // a roof-only shot taken from high up: the shingle rows are too small to count, or there are lots of them
+    if (q.reach != null ? q.reach >= .6 : q.f.v >= 3 && (q.f.rows === 0 || q.f.rows >= 18) && !(isFinite(q.g.pitch) && q.g.pitch > -60)) { q.kind = "slope"; q.why = "Whole roof slope from above (shingles too small to be a close-up)"; continue; }
     q.kind = "closeup"; q.why = "Shingle close-up";
   }
   // 2) double-check against your sorted photos from other jobs
@@ -206,6 +211,7 @@ export function plan(photos, opts = {}) {
       if (ratio >= 1.35 && Math.exp(srt[i] - srt[i - 1]) >= 1.04 && (!best || sp < best.sp)) best = { sp, cut: (srt[i - 1] + srt[i]) / 2, ratio }; }
     return best; };
   const measures = [
+    { ok: q => q.reach != null, val: q => q.reach, why: "Covers more of the roof than the other close-ups (height, tilt and lens)" },
     { ok: q => q.f.rows > 1, val: q => q.f.rows, why: "Shows more shingle rows than the other close-ups" },
     { ok: q => isFinite(q.g.alt) && q.g.alt > 0 && (q.g.f35 || q.g.focal), val: q => q.g.alt / ((q.g.f35 || q.g.focal * 4.5) * (q.g.zoom || 1)), why: "Shows more of the roof than the other close-ups (height and lens zoom)" },
     { ok: q => isFinite(q.g.alt) && q.g.alt > 0, val: q => q.g.alt, why: "Taken higher than the other close-ups" },
