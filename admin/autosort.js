@@ -85,7 +85,45 @@ export async function pixelFeatures(src) {
       if (n < minN || x0 === 0 || y0 === 0 || x1 === bw - 1 || y1 === bh - 1) continue; const w = x1 - x0 + 1, h = y1 - y0 + 1;
       if (Math.max(w, h) / Math.min(w, h) > maxAsp || n / (w * h) < minFill) continue; best = Math.max(best, n / M.length); }
     return best; };
-  return { green: green / N, gray: gray / N, sky: skyN ? sky / skyN : 0, odd: sd.length ? odd / sd.length : 0, blob: blobOf(oddM, 3.5, .35, 3), white: blobOf(whM, 5, .25, 2), v: 2 };
+  // how many shingle rows fit in the photo (a wide shot of a test area shows more rows than a tight close-up)
+  const y0 = Math.floor(H / 6), y1 = H - y0, x0 = Math.floor(W / 6), x1 = W - x0, prof = [];
+  let gxs = 0, gys = 0, gn = 0;
+  for (let y = y0; y < y1 - 1; y++) { let r = 0; for (let x = x0; x < x1 - 1; x++) { const i = y * W + x, gy = Math.abs(L[i + W] - L[i]), gx = Math.abs(L[i + 1] - L[i]); gxs += gx; gys += gy; gn++; if (gy > gx * 1.5) r += gy; } prof.push(r); }
+  const pm = prof.reduce((a, b) => a + b, 0) / Math.max(1, prof.length), pr = prof.map(v => v - pm), ac = [];
+  for (let l = 0; l < Math.floor(pr.length * 2 / 3); l++) { let t = 0; for (let i = 0; i + l < pr.length; i++) t += pr[i] * pr[i + l]; ac.push(t); }
+  let lag = 0, st = 0; for (let l = 6; l < ac.length - 1; l++) if (ac[l] > ac[l - 1] && ac[l] >= ac[l + 1] && ac[l] / (ac[0] || 1) > st) { st = ac[l] / (ac[0] || 1); lag = l; }
+  const h8 = new Array(8).fill(0); let sat = 0; for (let i = 0; i < N; i++) { h8[Math.min(7, L[i] * 8 | 0)]++; sat += S[i]; }
+  return { green: green / N, gray: gray / N, sky: skyN ? sky / skyN : 0, odd: sd.length ? odd / sd.length : 0, blob: blobOf(oddM, 3.5, .35, 3), white: blobOf(whM, 5, .25, 2),
+    rows: lag && st > .15 ? +(H / lag).toFixed(2) : 0, tex: +msd.toFixed(4), sat: +(sat / N).toFixed(4), gx: +(gxs / Math.max(1, gn)).toFixed(4), gy: +(gys / Math.max(1, gn)).toFixed(4), hist: h8.map(v => +(v / N).toFixed(4)), v: 3 };
+}
+
+/* ---------- what kind of photo a category holds (for learning from your sorted jobs) ---------- */
+export function catKind(cat) {
+  const sg = String(cat || "").split(" / ").map(x => x.trim()).filter(Boolean); if (!sg.length) return null; const l = sg[sg.length - 1], all = sg.join(" ");
+  if (/test|square/i.test(all)) return "square";
+  if (/metal|element|vent|pipe|flashing|skylight/i.test(l)) return "metals";
+  if (/gutter|downspout/i.test(l)) return "gutters";
+  if (/top/i.test(l)) return "top";
+  if (/overview/i.test(l)) return sg.length > 1 && /slope|roof/i.test(sg[sg.length - 2]) ? "slope" : "overview";
+  if (/side|elevation/i.test(l)) return "side";
+  if (/close|sequence|surface|row/i.test(l)) return "closeup";
+  if (/slope|roof$/i.test(l)) return "slope";
+  if (/other|detail|anomal|damage|issue/i.test(l)) return "other";
+  return null;
+}
+export const KIND_LABEL = { top: "Top View", overview: "Overviews", side: "Side Views", slope: "Slope photo", closeup: "Close-up", square: "Test Square", metals: "Roof Metals", gutters: "Gutters", other: "Other Details" };
+const vecOf = f => f && f.v >= 3 ? [f.green * 3, f.gray * 2, f.sky * 2, f.odd * 4, f.blob * 20, f.white * 20, ...f.hist.map(x => x * 2), f.sat * 3, f.tex * 15, f.gx * 15, f.gy * 15, Math.log(1 + (f.rows || 0)) / 2] : null;
+/* compare each photo with your already-sorted photos from other jobs and see which kind it looks most like */
+export function makeMatcher(lib) {
+  const L = lib.map(x => ({ k: x.kind, v: vecOf(x.f), pitch: x.pitch })).filter(x => x.v); if (L.length < 10) return null;
+  const D = L[0].v.length, mean = new Array(D).fill(0), sd = new Array(D).fill(0);
+  L.forEach(x => x.v.forEach((v, i) => mean[i] += v / L.length)); L.forEach(x => x.v.forEach((v, i) => sd[i] += (v - mean[i]) ** 2 / L.length)); sd.forEach((v, i) => sd[i] = Math.sqrt(v) || 1);
+  const z = v => v.map((x, i) => (x - mean[i]) / sd[i]); L.forEach(x => x.z = z(x.v));
+  const kinds = {}; L.forEach(x => kinds[x.k] = (kinds[x.k] || 0) + 1);
+  return { size: L.length, kinds, match(f, pitch) { const v = vecOf(f); if (!v) return null; const q = z(v);
+    const near = L.map(x => { let d = 0; for (let i = 0; i < D; i++) d += (q[i] - x.z[i]) ** 2; if (isFinite(pitch) && isFinite(x.pitch)) d += ((pitch - x.pitch) / 25) ** 2; return { k: x.k, d: Math.sqrt(d) }; }).sort((a, b) => a.d - b.d).slice(0, 7);
+    const w = {}; let tot = 0; near.forEach(n => { const ww = 1 / (n.d + .3); w[n.k] = (w[n.k] || 0) + ww; tot += ww; });
+    const best = Object.keys(w).sort((a, b) => w[b] - w[a])[0]; return { kind: best, share: w[best] / tot, n: near.filter(n => n.k === best).length }; } };
 }
 
 /* ---------- deciding the categories ---------- */
@@ -142,17 +180,39 @@ export function plan(photos, opts = {}) {
   const wideNadir = P.filter(q => !q.roof && q.nadir), slopeShots = P.filter(q => !q.roof && q.f.gray > .68 && !(q.f.sky > .12)), topCands = wideNadir.filter(q => !slopeShots.includes(q));
   const tops = new Map(); topCands.forEach(q => { const i = bldOf(q), cur = tops.get(i), c = centers[i], dist = q.x != null && c ? Math.hypot(q.x - c.x, q.y - c.y) : 0, sc = q.f.gray - dist / 200; if (!cur || sc > cur.sc) tops.set(i, { q, sc }); });
   const topSet = new Set([...tops.values()].map(v => v.q));
+  // 1) what kind of photo each one is, from the rules
   for (const q of P) {
-    const pre = bpre(q);
-    if (topSet.has(q)) { C(q, pre + (res ? "Top View" : "Overview"), "Straight down, whole roof in view"); continue; }
-    if (!q.roof && q.nadir && !slopeShots.includes(q)) { C(q, pre + "Overviews", "Wide shot straight down"); continue; }
-    if (!q.roof && !q.nadir && !slopeShots.includes(q)) { const far = q.f.sky > .35 || (q.x != null && centers[bldOf(q)] && Math.hypot(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y) > 70); C(q, pre + (far ? "Overviews" : "Side Views"), far ? "Wide angled shot with the horizon" : "Angled shot of the building"); continue; }
-    if (q.roof && isFinite(q.g.pitch) && q.g.pitch > -35 && res) { C(q, "Other Details", "Close angled shot (trim, siding or edge)"); continue; }
-    if (q.metal) { if (res) C(q, "Roof Metals", "Vent, pipe, skylight or flashing found"); else { const s = roofSec(q); C(q, pre + (s ? s + SEP : "") + "Elements", "Vent, pipe, skylight or flashing found"); } continue; }
-    if (q.roof && !q.nadir && q.f.sky > .04 && res) { C(q, "Other Details", "Close angled shot (trim, siding or edge)"); continue; }
-    // roof close-ups and slope photos
-    if (res) { const s = slopeName(q); const isSlope = slopeShots.includes(q); if (s) C(q, isSlope ? s : s + SEP + "Close-ups", (isSlope ? "Roof slope" : "Shingle close-up") + " — " + howFound(q)); else C(q, isSlope ? "Roof Slopes (pick a side)" : "Roof Close-ups", isSlope ? "Roof slope from above — no flight data to tell which side" : "Shingle close-up — no flight data to tell which slope"); }
-    else { const s = roofSec(q); C(q, pre + (s ? s + SEP : "Roof" + SEP) + (slopeShots.includes(q) ? "Overview" : "Close up Sequences"), "Roof close-up"); }
+    if (topSet.has(q)) { q.kind = "top"; q.why = "Straight down, whole roof in view"; continue; }
+    if (!q.roof && q.nadir && !slopeShots.includes(q)) { q.kind = "overview"; q.why = "Wide shot straight down"; continue; }
+    if (!q.roof && !q.nadir && !slopeShots.includes(q)) { const far = q.f.sky > .35 || (q.x != null && centers[bldOf(q)] && Math.hypot(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y) > 70); q.kind = far ? "overview" : "side"; q.why = far ? "Wide angled shot with the horizon" : "Angled shot of the building"; continue; }
+    if (q.roof && (isFinite(q.g.pitch) ? q.g.pitch > -35 : q.f.sky > .04)) { q.kind = "other"; q.why = "Close angled shot (trim, siding or edge)"; continue; }
+    if (q.metal) { q.kind = "metals"; q.why = "Vent, pipe, skylight or flashing found"; continue; }
+    if (slopeShots.includes(q)) { q.kind = "slope"; q.why = "Roof slope"; continue; }
+    q.kind = "closeup"; q.why = "Shingle close-up";
+  }
+  // 2) double-check against your sorted photos from other jobs
+  let changed = 0;
+  if (opts.matcher) for (const q of P) { const m = opts.matcher.match(q.f, q.g.pitch); if (!m || m.kind === q.kind) continue;
+    if (m.share >= .7 && m.n >= 5 && !(q.kind === "top" && m.kind === "overview")) { q.why = `Matched ${m.n} of 7 similar photos from your other jobs (${KIND_LABEL[m.kind]}) — the rules said ${KIND_LABEL[q.kind]}`; q.kind = m.kind; q.matched = 1; changed++; } }
+  // 3) test squares vs close-ups: on each slope, the wider shots (more height or more shingle rows) are the test-area photos
+  if (res) { const bySl = new Map(); P.filter(q => q.kind === "closeup" && !q.matched).forEach(q => { const k = slopeName(q) || "?"; if (!bySl.has(k)) bySl.set(k, []); bySl.get(k).push(q); });
+    for (const list of bySl.values()) { if (list.length < 3) continue; const useAlt = list.every(q => isFinite(q.g.alt)), val = q => useAlt ? q.g.alt : q.f.rows || 0;
+      const vs = list.map(val); if (vs.some(v => !v)) continue; const srt = [...list].sort((a, b) => val(a) - val(b)); let bi = -1, br = 1;
+      for (let i = 0; i < srt.length - 1; i++) { const r = val(srt[i + 1]) / Math.max(.01, val(srt[i])); if (r > br) { br = r; bi = i; } }
+      if (br >= (useAlt ? 1.3 : 1.35)) srt.slice(bi + 1).forEach(q => { q.kind = "square"; q.why = useAlt ? `Taken higher than the other close-ups (${q.g.alt} m) — the test-area photo` : "Shows more shingle rows than the other close-ups — the test-area photo"; }); } }
+  // 4) the category name for each kind
+  for (const q of P) {
+    const pre = bpre(q), k = q.kind;
+    if (res) {
+      const sl = (k === "slope" || k === "closeup" || k === "square") ? slopeName(q) : null, how = sl ? " — " + howFound(q) : "";
+      const name = k === "top" ? "Top View" : k === "overview" ? "Overviews" : k === "side" ? "Side Views" : k === "metals" || k === "gutters" ? "Roof Metals" : k === "other" ? "Other Details"
+        : k === "slope" ? (sl || "Roof Slopes (pick a side)") : k === "square" ? (sl ? sl + SEP + "Test Square" : "Test Squares (pick a side)") : (sl ? sl + SEP + "Close-ups" : "Roof Close-ups");
+      C(q, name, q.why + (q.matched ? "" : how) + (!sl && ["slope", "closeup", "square"].includes(k) ? " — no flight data to tell which side" : ""));
+    } else {
+      const sec = roofSec(q), sp = sec ? sec + SEP : "Roof" + SEP;
+      const name = k === "top" ? "Overview" : k === "overview" ? "Overviews" : k === "side" ? "Side Views" : k === "metals" ? sp + "Elements" : k === "gutters" ? sp + "Gutters" : k === "other" ? sp + "Anomalies" : k === "slope" ? sp + "Overview" : sp + "Close up Sequences";
+      C(q, pre + name, q.why);
+    }
   }
   // order: categories in report order; side views one per direction first
   const order = [];
@@ -163,8 +223,8 @@ export function plan(photos, opts = {}) {
     for (let s = 0; s < 8; s++) { let best = null, bd = 1e9; list.forEach(q => { if (used.has(q)) return; const k = sideKey(q); if (k === 999) return; const d = Math.min(Math.abs(k - s * 45), 360 - Math.abs(k - s * 45)); if (d < 22.5 && d < bd) { bd = d; best = q; } }); if (best) { used.add(best); first.push(best); } }
     byCat.set(c, [...first, ...list.filter(q => !used.has(q))]);
   }
-  const rank = c => { const l = c.split(SEP).pop(); const i = ["Top View", "Overview", "Overviews", "Side Views"].indexOf(l); if (i >= 0) return i; const sl = ["Front Slope", "Right Slope", "Rear Slope", "Left Slope"].findIndex(x => c.includes(x)); if (sl >= 0) return 10 + sl; if (/Roof Metals/.test(c)) return 20; if (/Other/.test(c)) return 30; return 15; };
+  const rank = c => { const l = c.split(SEP).pop(); const i = ["Top View", "Overview", "Overviews", "Side Views"].indexOf(l); if (i >= 0) return i; const sl = ["Front Slope", "Right Slope", "Rear Slope", "Left Slope"].findIndex(x => c.includes(x)); if (sl >= 0) return 10 + sl + (/Test Square/.test(c) ? .1 : /Close/.test(c) ? .2 : 0); if (/Roof Metals/.test(c)) return 20; if (/Other/.test(c)) return 30; return 15; };
   const cats = [...byCat.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true }));
   cats.forEach(c => byCat.get(c).forEach(q => order.push(q.p.id)));
-  return { cats: cats.map(c => ({ cat: c, ids: byCat.get(c).map(q => q.p.id) })), order, why, front: front == null ? null : dirName(front), geoCount: withGeo.length, buildings: multi ? centers.length : 1 };
+  return { changed, cats: cats.map(c => ({ cat: c, ids: byCat.get(c).map(q => q.p.id) })), order, why, front: front == null ? null : dirName(front), geoCount: withGeo.length, buildings: multi ? centers.length : 1 };
 }

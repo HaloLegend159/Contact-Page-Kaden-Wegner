@@ -1,5 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
-import { readMeta, pixelFeatures, plan as sortPlan, FRONT_OPTS } from "./autosort.js";
+import { readMeta, pixelFeatures, plan as sortPlan, FRONT_OPTS, catKind, makeMatcher } from "./autosort.js";
 import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport, isLocked, lockOn, payInfo, lockSig } from "./core.js";
 
 const STAGES = SG.STAGES;
@@ -319,38 +319,40 @@ const inFilt = (p, f) => !f.size || [...f].some(k => k === "_none" ? !p.category
 function catsInUse() { return allNodes(); }
 /* ---------- auto-sort: flight data + simple picture measurements, no AI ---------- */
 async function analyzePhotos(list, onProg) {
-  let i = 0, failed = 0; const todo = list.filter(p => !p.sortGeo || !p.sortPix || (p.sortPix.v || 1) < 2);
+  let i = 0, failed = 0; const todo = list.filter(p => !p.sortGeo || !p.sortPix || (p.sortPix.v || 1) < 3);
   const work = async () => { while (i < todo.length) { const p = todo[i++];
     if (!p.sortGeo) { try { p.sortGeo = await readMeta(p.origUrl || p.webUrl, p.name); } catch (e) { p.sortGeo = { t: 0, v: 1, err: 1 }; failed++; } }
-    if (!p.sortPix || (p.sortPix.v || 1) < 2) { try { p.sortPix = await pixelFeatures(p.thumbUrl || p.webUrl); } catch (e) { failed++; } }
+    if (!p.sortPix || (p.sortPix.v || 1) < 3) { try { p.sortPix = await pixelFeatures(p.thumbUrl || p.webUrl); } catch (e) { failed++; } }
     onProg(list.length - todo.length + i, list.length); } };
   await Promise.all([work(), work(), work(), work()]);
   return failed;
 }
 function autoSortModal() {
   const all = ctx.photos.filter(p => !p.hidden), unc = all.filter(p => !p.category);
-  const B = (ctx.R.buildings || [])[0], resGuess = (B?.scope || "") === "residential" || /house|home|res/i.test(ctx.R.title || "") || !B;
+  const B = (ctx.R.buildings || [])[0], job = state.jobs.find(j => j.id === ctx.R.jobId), resGuess = job?.propType ? job.propType === "residential" : (B?.scope || "") === "residential" || /house|home|res/i.test(ctx.R.title || "") || !B;
   modal({ title: "Auto-sort photos into categories", wide: true,
     body: `<div class="grid3"><label class="f">Which photos<select id="asWho">${unc.length ? `<option value="unc">Only photos with no category (${unc.length})</option>` : ""}<option value="all">All photos (${all.length}) — re-sort everything</option></select></label>
       <label class="f">Layout<select id="asLay"><option value="residential" ${resGuess ? "selected" : ""}>Residential — Front / Right / Rear / Left slopes</option><option value="commercial" ${resGuess ? "" : "selected"}>Commercial — roof sections by direction</option></select></label>
       <label class="f" id="asFrontF">Front of the house faces<select id="asFront"><option value="auto">Auto</option>${FRONT_OPTS.map(d => `<option>${d}</option>`).join("")}</select></label></div>
+      <label class="chk" style="margin-top:10px"><input type="checkbox" id="asLib" ${state.reports.length > 1 ? "checked" : "disabled"}> Double-check against my sorted photos from other jobs</label>
       <div id="asBody" style="margin-top:12px"><div class="sub">Reading flight data…</div></div>`,
     foot: `<span class="sub" id="asNote" style="margin-right:auto"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="asGo" disabled>Apply</button>`,
     onMount: async (ov, close) => {
-      let res = null, busy = false; const who = () => $("#asWho", ov).value === "all" ? all : unc;
+      let res = null, busy = false, matcher = null; const who = () => $("#asWho", ov).value === "all" ? all : unc;
       const draw = () => {
         const list = who(); if (!list.length) { $("#asBody", ov).innerHTML = `<div class="empty">No photos to sort.</div>`; return; }
         $("#asFrontF", ov).style.display = $("#asLay", ov).value === "residential" ? "" : "none";
-        res = sortPlan(list, { layout: $("#asLay", ov).value, front: $("#asFront", ov).value, buildingName: B?.name });
+        res = sortPlan(list, { layout: $("#asLay", ov).value, front: $("#asFront", ov).value, buildingName: B?.name, matcher: $("#asLib", ov).checked ? matcher : null });
         const th = id => { const p = ctx.photos.find(x => x.id === id); return p ? `<img src="${esc(p.thumbUrl)}" alt="" title="${esc((p.name || "") + " — " + (res.why.get(id) || ""))}" loading="lazy">` : ""; };
         $("#asBody", ov).innerHTML = `<div class="asl">${res.cats.map(c => `<div class="asrow"><div class="ash"><b>${esc(nice(c.cat))}</b><span class="n">${c.ids.length}</span></div><div class="asth">${c.ids.slice(0, 14).map(th).join("")}${c.ids.length > 14 ? `<span class="more">+${c.ids.length - 14}</span>` : ""}</div></div>`).join("")}</div>
-          <p class="mini">${res.geoCount ? `Flight data found on ${res.geoCount} of ${list.length} photos.${res.front && $("#asLay", ov).value === "residential" ? ` Front of the house worked out as <b>${esc(res.front)}</b> — change it above if that's wrong.` : ""}${res.buildings > 1 ? ` Found ${res.buildings} buildings — rename them after.` : ""}` : `<b>No flight data found</b> — sorted by the pictures only, so close-ups can't be split by slope. Upload the photos straight off the drone to get slopes and side views sorted too.`} Hover a photo to see why it went there. Side Views are put in Front, Front-Right, Right… order. Nothing moves until you click Sort, and you can undo it after.</p>`;
+          <p class="mini">${res.geoCount ? `Flight data found on ${res.geoCount} of ${list.length} photos.${res.front && $("#asLay", ov).value === "residential" ? ` Front of the house worked out as <b>${esc(res.front)}</b> — change it above if that's wrong.` : ""}${res.buildings > 1 ? ` Found ${res.buildings} buildings — rename them after.` : ""}` : `<b>No flight data found</b> — sorted by the pictures only, so close-ups can't be split by slope. Upload the photos straight off the drone to get slopes and side views sorted too.`} ${$("#asLib", ov).checked ? (matcher ? ` Double-checked against ${matcher.size} sorted photos from your other jobs${res.changed ? ` — <b>${res.changed} moved</b> because they looked more like a different category` : " — nothing needed moving"}.` : " Not enough sorted photos in your other jobs to double-check yet — it gets better as you sort more jobs.") : ""} Hover a photo to see why it went there. Side Views are put in Front, Front-Right, Right… order. Nothing moves until you click Sort, and you can undo it after.</p>`;
         $("#asGo", ov).disabled = false; $("#asGo", ov).textContent = `Sort ${list.length} photo${list.length === 1 ? "" : "s"}`;
       };
       const run = async () => { if (busy) return; busy = true; $("#asGo", ov).disabled = true; const list = who();
         const failed = await analyzePhotos(list, (n, t) => { const b = $("#asBody", ov); if (b) b.innerHTML = `<div class="sub">Reading photos… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; });
+        if ($("#asLib", ov).checked) { try { matcher = await sortLibrary((n, t, what) => { const b = $("#asBody", ov); if (b) b.innerHTML = `<div class="sub">${what}… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; }); } catch (e) { matcher = null; } }
         busy = false; if (!document.body.contains(ov)) return; draw(); if (failed) $("#asNote", ov).textContent = `${failed} photo${failed === 1 ? "" : "s"} couldn't be read fully`; };
-      $("#asWho", ov).onchange = run; $("#asLay", ov).onchange = draw; $("#asFront", ov).onchange = draw;
+      $("#asWho", ov).onchange = run; $("#asLib", ov).onchange = () => $("#asLib", ov).checked && !matcher ? run() : draw(); $("#asLay", ov).onchange = draw; $("#asFront", ov).onchange = draw;
       $("#asGo", ov).onclick = async () => {
         if (!res) return; const list = who(), ids = new Set(list.map(p => p.id)), b = $("#asGo", ov); b.disabled = true; b.textContent = "Sorting…";
         const catOf = new Map(); res.cats.forEach(c => c.ids.forEach(id => catOf.set(id, c.cat)));
@@ -363,6 +365,19 @@ function autoSortModal() {
       };
       run();
     } });
+}
+/* your sorted photos from other jobs, used to double-check the sorting (read once, measurements saved back so next time is quick) */
+async function sortLibrary(onProg) {
+  if (window._sortLib && Date.now() - window._sortLib.at < 30 * 60e3) return window._sortLib.m;
+  const reps = state.reports.filter(r => r.id !== ctx.id).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 30), pool = {};
+  let done = 0; onProg(0, reps.length, "Looking through your other jobs");
+  await Promise.all(reps.map(async r => { try { (await fb.getAll(`reports/${r.id}/photos`)).forEach(p => { const k = catKind(p.category); if (k && !p.hidden) (pool[k] ||= []).push({ p, rid: r.id }); }); } catch (e) {} onProg(++done, reps.length, "Looking through your other jobs"); }));
+  const pick = []; for (const k in pool) { const a = pool[k].sort((x, y) => ((y.p.sortPix?.v || 0) >= 3) - ((x.p.sortPix?.v || 0) >= 3) || Math.random() - .5); pick.push(...a.slice(0, 40).map(x => ({ ...x, kind: k }))); }
+  let i = 0, n = 0; const need = pick.filter(x => (x.p.sortPix?.v || 0) < 3);
+  const work = async () => { while (i < need.length) { const x = need[i++]; try { x.p.sortPix = await pixelFeatures(x.p.thumbUrl || x.p.webUrl); fb.merge(`reports/${x.rid}/photos/${x.p.id}`, { sortPix: x.p.sortPix }).catch(() => {}); } catch (e) {} onProg(++n, need.length, "Learning from your sorted photos"); } };
+  await Promise.all([work(), work(), work(), work()]);
+  const m = makeMatcher(pick.filter(x => (x.p.sortPix?.v || 0) >= 3).map(x => ({ kind: x.kind, f: x.p.sortPix, pitch: x.p.sortGeo?.pitch })));
+  window._sortLib = { at: Date.now(), m }; return m;
 }
 async function undoAutoSort() {
   const u = ctx.sortUndo; if (!u) return; const m = new Map(u.map(x => [x.id, x]));
@@ -1002,7 +1017,9 @@ function pickPhotos({ title = "Choose photos", multi = true, selected = [] } = {
 const thumbOf = id => ctx.photos.find(p => p.id === id)?.thumbUrl || "";
 const slot = (id, attrs, label = "Pick photo") => id && thumbOf(id) ? `<button class="slot has" ${attrs} title="Change photo"><img src="${esc(thumbOf(id))}" alt=""></button>` : `<button class="slot" ${attrs}>${ico("img")}<span>${label}</span></button>`;
 /* ---------- buildings: one job can have several buildings, each with its own report PDF ---------- */
-const levelOf = R => /resid|home|house/i.test([R.service, R.title, state.jobs?.find(j => j.id === R.jobId)?.service].join(" ")) ? "residential" : /comprehensive|complete/i.test(SG.scopeOf(R.scope)?.title || "") ? "comprehensive" : "basic";
+const levelJob = R => { const j = state.jobs?.find(x => x.id === R.jobId); if (j?.propType === "residential") return "residential"; return j?.level === "comprehensive" || j?.level === "basic" ? j.level : ""; };
+const levelOf = R => levelJob(R) || levelOld(R);
+const levelOld = R => /resid|home|house/i.test([R.service, R.title, state.jobs?.find(j => j.id === R.jobId)?.service].join(" ")) ? "residential" : /comprehensive|complete/i.test(SG.scopeOf(R.scope)?.title || "") ? "comprehensive" : "basic";
 function blds(R) {
   if (!Array.isArray(R.buildings) || !R.buildings.length) R.buildings = [{ id: uid(), name: "", scope: levelOf(R), condition: R.summary || "", sections: Array.isArray(R.sections) ? R.sections : null, coverPhotoId: "" }];
   return R.buildings;
@@ -1100,7 +1117,7 @@ function quickBuild(box) {
   const R = ctx.R, B = curB(), nodes = allNodes(), tops = childrenOf("", nodes), photosIn = n => ctx.photos.filter(p => !p.hidden && under(p.category, n)), direct = n => ctx.photos.filter(p => !p.hidden && p.category === n);
   const guess = tops.find(t => B.name && t.toLowerCase() === B.name.toLowerCase()) || tops.find(t => !sameOverview(t)) || tops[0] || "";
   const m = modal({ title: "Build pages from photo categories", wide: true, body: `<div class="grid3"><label class="f">Photos for this building<select id="qbTop"><option value="">All photos (whole house)</option>${tops.map(t => `<option value="${esc(t)}" ${t === guess ? "selected" : ""}>${esc(t)} (${photosIn(t).length})</option>`).join("")}</select></label>
-    <label class="f">Building name<input id="qbName" value="${esc(B.name || guess)}"></label><label class="f">Inspection level<select id="qbLvl"><option value="basic">Basic</option><option value="comprehensive" ${B.scope === "comprehensive" ? "selected" : ""}>Comprehensive</option><option value="residential" ${B.scope === "residential" ? "selected" : ""}>Residential</option></select></label></div>
+    <label class="f">Building name<input id="qbName" value="${esc(B.name || guess)}"></label><label class="f">Inspection level<select id="qbLvl">${(() => { const lv = levelJob(R) || B.scope || levelOf(R); return `<option value="basic">Basic</option><option value="comprehensive" ${lv === "comprehensive" ? "selected" : ""}>Comprehensive</option><option value="residential" ${lv === "residential" ? "selected" : ""}>Residential</option>`; })()}</select></label></div>
     <div id="qbPlan" style="margin-top:12px"></div>`,
     foot: `<span class="sub" id="qbCount" style="margin-right:auto"></span><button class="btn" data-close>Cancel</button><button class="btn pri" id="qbGo">Build pages</button>`,
     onMount: (ov, close) => {

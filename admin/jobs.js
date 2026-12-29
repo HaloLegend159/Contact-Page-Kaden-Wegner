@@ -9,6 +9,11 @@ const PIPE = ["Scheduled", "Flown", "Final invoiced", "Paid", "Report delivered"
 let mode = localStorage.getItem("sg_jobs") || "upcoming", monthOff = 0, q = "";
 
 export const autoTitle = j => j.title?.trim() || `${j.service || "Inspection"}${(j.site || j.client?.name) ? " — " + ((j.site || "").split("\n")[0] || j.client.name) : ""}`;
+/* residential / commercial, and comprehensive / basic / custom — set on the job, used by the report and photo sorting */
+export const jobLevel = j => j.level || (/comprehensive/i.test(j.service || "") ? "comprehensive" : /basic/i.test(j.service || "") ? "basic" : "");
+const cap1 = x => x ? x[0].toUpperCase() + x.slice(1) : "";
+export const jobKind = j => [cap1(j.propType), cap1(jobLevel(j))].filter(Boolean).join(" · ");
+const jobBadge = j => jobKind(j) ? `<span class="jkind ${j.propType || ""}">${esc(jobKind(j))}</span>` : "";
 const jobLine = j => [j.date ? fmtD(j.date) + (j.time ? " " + fmtTime(j.time) : "") : "No date yet", j.client?.name, (j.site || "").split("\n")[0], j.dueDate ? "due " + fmtD(j.dueDate) : ""].filter(Boolean).join(" · ");
 const repOf = j => state.reports.find(r => r.jobId === j.id);
 const photosOnlyJob = j => (SG.scopeOf(repOf(j)?.scope) || SG.scopeForService(j.service))?.report === false;
@@ -50,7 +55,7 @@ export function renderJobs(el) {
   const match = j => !q || [j.title, j.client?.name, j.client?.company, j.site, j.service].join(" ").toLowerCase().includes(q);
   const row = j => { const s = jobState(j); return `<a class="li jobrow" href="#/jobs/${esc(j.id)}" style="text-decoration:none;color:inherit">
     ${j.date ? `<div class="datebox"><i>${new Date(j.date + "T12:00").toLocaleDateString("en-US", { month: "short" })}</i><b>${+j.date.slice(8)}</b></div>` : `<div class="datebox nodate"><i>Date</i><b>?</b></div>`}
-    <div class="t">${esc(autoTitle(j))}<small>${esc(jobLine(j))}</small><div class="minipipe">${PIPE.map((p, i) => `<span class="${s.done[i] ? "d" : ""} ${i === s.step && j.status !== "cancelled" ? "c" : ""}" title="${p}"></span>`).join("")}</div></div>
+    <div class="t">${esc(autoTitle(j))}${jobBadge(j)}<small>${esc(jobLine(j))}</small><div class="minipipe">${PIPE.map((p, i) => `<span class="${s.done[i] ? "d" : ""} ${i === s.step && j.status !== "cancelled" ? "c" : ""}" title="${p}"></span>`).join("")}</div></div>
     <div class="r"><span class="pill ${s.cls}">${esc(s.label)}</span>${s.bal ? `<small>${money(s.bal)} owed</small>` : ""}</div></a>`; };
   let body;
   if (mode === "month") {
@@ -89,6 +94,8 @@ export function newJob(date, prefill = {}) {
      <label class="f full">Client<input id="nj_c" list="clientList" autocomplete="off" placeholder="Name or company — past clients fill in" value="${esc(j.client.name)}"></label>
      <label class="f">Phone<input id="nj_p" type="tel" value="${esc(j.client.phone)}"></label><label class="f">Email<input id="nj_e" type="email" value="${esc(j.client.email)}"></label>
      <label class="f full">Property address<textarea id="nj_s" rows="2" placeholder="8405 Indian Hills Dr.&#10;Omaha, NE 68114">${esc(j.site)}</textarea></label>
+     <label class="f">Property type<select id="nj_pt"><option value="">Not set</option><option value="residential">Residential</option><option value="commercial">Commercial</option></select></label>
+     <label class="f">Report level<select id="nj_lv"><option value="">From the service</option><option value="comprehensive">Comprehensive</option><option value="basic">Basic</option><option value="custom">Custom</option></select></label>
      <label class="f full">Service<select id="nj_v">${S().services.map(s => `<option ${s.name === j.service ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label>
      <label class="f">Flight date <small>(optional)</small><input id="nj_d" type="date" value="${esc(j.date)}"></label><label class="f">Time<input id="nj_t" type="time" value="${esc(j.time || "10:00")}"></label></div>${clientDatalist()}
      <p class="mini">Not scheduled yet? Leave the date blank — you can send an estimate first.</p>`,
@@ -98,7 +105,7 @@ export function newJob(date, prefill = {}) {
       $("#nj_go", ov).onclick = async () => {
         const name = $("#nj_c", ov).value.trim(), site = $("#nj_s", ov).value.trim();
         if (!name && !site) { toast("Add a client or a property address"); return $("#nj_c", ov).focus(); }
-        Object.assign(j, { site, service: $("#nj_v", ov).value, date: $("#nj_d", ov).value, time: $("#nj_d", ov).value ? $("#nj_t", ov).value : "" });
+        Object.assign(j, { site, propType: $("#nj_pt", ov).value, level: $("#nj_lv", ov).value, service: $("#nj_v", ov).value, date: $("#nj_d", ov).value, time: $("#nj_d", ov).value ? $("#nj_t", ov).value : "" });
         j.client = { ...j.client, name, phone: $("#nj_p", ov).value.trim(), email: $("#nj_e", ov).value.trim() };
         j.title = autoTitle(j); j.updatedAt = Date.now();
         try { await fb.put("jobs/" + j.id, j); upsert("jobs", clone(j)); close(); location.hash = "#/jobs/" + j.id; toast("Job created"); } catch (e) { toast("Couldn’t save — check your connection"); }
@@ -163,7 +170,7 @@ export function drawJobHead() {
   if (!J || !$("#jPipe")) return; const s = jobState(J), id = J.id, tab = window._jobTab;
   $("#jTitle").innerHTML = `${esc(autoTitle(J))} <span class="pill ${s.cls}" style="vertical-align:middle">${esc(s.label)}</span>`;
   const ono = jobNoLabel(state.jobs.find(x => x.id === J.id) || J);
-  $("#jSub").innerHTML = `${ono ? `<b>Job ${esc(ono)}</b> · ` : ""}${esc(jobLine(J))}${SG.scopeForService(J.service) && !autoTitle(J).includes(SG.scopeForService(J.service).title) ? ` · ${esc(SG.scopeForService(J.service).title)}` : ""}`;
+  $("#jSub").innerHTML = `${jobBadge(J)}${ono ? `<b>Job ${esc(ono)}</b> · ` : ""}${esc(jobLine(J))}${SG.scopeForService(J.service) && !autoTitle(J).includes(SG.scopeForService(J.service).title) ? ` · ${esc(SG.scopeForService(J.service).title)}` : ""}`;
   const photosOnly = (SG.scopeOf(s.rep?.scope) || SG.scopeForService(J.service))?.report === false;
   $("#jPipe").innerHTML = `<div class="pipe">${PIPE.map(p => photosOnly && p === "Report delivered" ? "Photos delivered" : p).map((p, i) => `<div class="ps ${s.done[i] ? "done" : ""} ${i === s.step && J.status !== "cancelled" ? "cur" : ""}"><i>${s.done[i] ? "✓" : i + 1}</i><span>${p}</span></div>`).join("")}</div>
     <div class="nextbar"><div><b>Next</b> ${esc(s.next.msg)}</div><div class="row">${s.next.btns.map(([t, a, pri]) => `<button class="btn ${pri ? "pri" : ""}" data-jact="${a}">${esc(t)}</button>`).join("")}</div></div>`;
@@ -233,6 +240,8 @@ function overviewTab(box) {
     <section class="card card-b"><h3 style="margin-bottom:12px">Flight</h3><div class="grid2">
      <label class="f">Date${v("date", { type: "date" })}</label><label class="f">Start time${v("time", { type: "time" })}</label>
      <label class="f">Service<select data-j="service">${svcOpts.map(x => `<option ${x === j.service ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="">Other…</option></select></label>
+     <label class="f">Property type<select data-j="propType"><option value="">Not set</option><option value="residential" ${j.propType === "residential" ? "selected" : ""}>Residential</option><option value="commercial" ${j.propType === "commercial" ? "selected" : ""}>Commercial</option></select></label>
+     <label class="f">Report level<select data-j="level"><option value="">${jobLevel({ ...j, level: "" }) ? "From the service (" + cap1(jobLevel({ ...j, level: "" })) + ")" : "Not set"}</option>${["comprehensive", "basic", "custom"].map(x => `<option value="${x}" ${j.level === x ? "selected" : ""}>${cap1(x)}</option>`).join("")}</select></label>
      <label class="f">Expected length (hrs)<input data-j="duration" type="number" step="0.25" min="0" value="${esc(j.duration ?? 1)}"></label>
      <label class="f">Due date <small>(when the ${photosOnlyJob(j) ? "photos are" : "report is"} due to the client)</small>${v("dueDate", { type: "date" })}</label><span></span>
      <label class="f full">Property address${v("site", { ta: 1, ph: "123 Main St, Omaha, NE 68144" })}</label>

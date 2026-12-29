@@ -495,3 +495,6 @@ a.ev{text-decoration:none;display:block}
 .asrow{border:1px solid var(--line,#e3e7ee);border-radius:10px;padding:8px 10px}
 .ash{display:flex;align-items:center;gap:8px;margin-bottom:6px}.ash .n{background:#eef2f7;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700}
 .asth{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.asth img{width:72px;height:48px;object-fit:cover;border-radius:4px;background:#ddd}.asth .more{font-size:12px;color:#667;padding:0 6px}
+.jkind{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:700;vertical-align:2px;background:#eef2f7;color:#334}
+.jkind.residential{background:#e7f4ec;color:#1d6b3a}.jkind.commercial{background:#e8effc;color:#1a4fa8}
+#jSub .jkind{margin:0 8px 0 0}
