@@ -505,3 +505,5 @@ a.ev{text-decoration:none;display:block}
 .cpq{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}.cpq summary{cursor:pointer;font-weight:600;font-size:14px}
 .lvwrap select.in{width:100%}
 .lvkeep{display:flex;gap:8px;align-items:center;font-size:13px;margin-top:6px;font-weight:500}.lvkeep input{width:auto;min-height:0;margin:0}.lvkeep label{cursor:pointer}
+.asp{padding:0;border:2px solid transparent;border-radius:6px;background:none;cursor:pointer;line-height:0}.asp:hover{border-color:var(--accent)}.asp.you{border-color:#e0a100}
+.asth .more{border:1px solid var(--line);background:#fff;border-radius:6px;height:48px;padding:0 10px;font-weight:600;cursor:pointer}

@@ -198,19 +198,27 @@ export function plan(photos, opts = {}) {
     if (m.share >= .7 && m.n >= 5 && !(q.kind === "top" && m.kind === "overview")) { q.why = `Matched ${m.n} of 7 similar photos from your other jobs (${KIND_LABEL[m.kind]}) — the rules said ${KIND_LABEL[q.kind]}`; q.kind = m.kind; q.matched = 1; changed++; } }
   // 3) test squares vs close-ups: on each slope, the wider shots are the test-area photos and the tight ones are the close-ups.
   //    "Wider" is judged by how much roof fits in the frame: height ÷ lens zoom when the drone saved them, otherwise the number of shingle rows in the picture.
-  // split at the clearest break, with the wider group no bigger than the tight one (usually one test-area shot and several close-ups)
-  const twoGroups = vals => { const srt = vals.map(v => Math.log(v)).sort((a, b) => a - b); let best = null;
-    for (let i = Math.ceil(srt.length / 2); i < srt.length; i++) { const lo = srt.slice(0, i), hi = srt.slice(i), m1 = lo.reduce((a, b) => a + b, 0) / lo.length, m2 = hi.reduce((a, b) => a + b, 0) / hi.length;
-      const gap = Math.exp(srt[i] - srt[i - 1]), ratio = Math.exp(m2 - m1); if (ratio >= 1.4 && gap >= 1.2 && (!best || gap > best.gap)) best = { cut: (srt[i - 1] + srt[i]) / 2, ratio, gap }; }
+  // split into a wide group and a tight group (Otsu's method on the log scale: the cut that keeps each group tightest)
+  const twoGroups = vals => { const srt = vals.map(v => Math.log(v)).sort((a, b) => a - b), n = srt.length; let best = null;
+    for (let i = 1; i < n; i++) { if (n - i > Math.ceil(n * .6)) continue; const lo = srt.slice(0, i), hi = srt.slice(i), m1 = lo.reduce((a, b) => a + b, 0) / lo.length, m2 = hi.reduce((a, b) => a + b, 0) / hi.length;
+      const sp = [...lo.map(x => (x - m1) ** 2), ...hi.map(x => (x - m2) ** 2)].reduce((a, b) => a + b, 0), ratio = Math.exp(m2 - m1);
+      if (ratio >= 1.35 && Math.exp(srt[i] - srt[i - 1]) >= 1.04 && (!best || sp < best.sp)) best = { sp, cut: (srt[i - 1] + srt[i]) / 2, ratio }; }
     return best; };
   const measures = [
+    { ok: q => q.f.rows > 1, val: q => q.f.rows, why: "Shows more shingle rows than the other close-ups" },
     { ok: q => isFinite(q.g.alt) && q.g.alt > 0 && (q.g.f35 || q.g.focal), val: q => q.g.alt / ((q.g.f35 || q.g.focal * 4.5) * (q.g.zoom || 1)), why: "Shows more of the roof than the other close-ups (height and lens zoom)" },
     { ok: q => isFinite(q.g.alt) && q.g.alt > 0, val: q => q.g.alt, why: "Taken higher than the other close-ups" },
-    { ok: q => q.f.rows > 1, val: q => q.f.rows, why: "Shows more shingle rows than the other close-ups" }];
+  ];
+  const hints = opts.hints || new Map();
   if (res) { const bySl = new Map(); P.filter(q => q.kind === "closeup" && !q.matched).forEach(q => { const k = slopeName(q) || "?"; if (!bySl.has(k)) bySl.set(k, []); bySl.get(k).push(q); });
     for (const list of bySl.values()) { if (list.length < 2) continue;
-      for (const m of measures) { const use = list.filter(m.ok); if (use.length < Math.max(2, list.length * .8)) continue; const g = twoGroups(use.map(m.val)); if (!g) continue;
-        use.forEach(q => { if (Math.log(m.val(q)) > g.cut) { q.kind = "square"; q.why = m.why + " — the test-area photo"; } else q.why = "Tight shingle close-up"; }); break; } } }
+      const hinted = list.filter(q => hints.has(q.p.id));
+      for (const m of measures) { const use = list.filter(m.ok); if (use.length < Math.max(2, list.length * .8)) continue;
+        let g = null; if (hinted.some(m.ok)) { const sq = hinted.filter(q => m.ok(q) && hints.get(q.p.id) === "square").map(q => Math.log(m.val(q))), cl = hinted.filter(q => m.ok(q) && hints.get(q.p.id) === "closeup").map(q => Math.log(m.val(q)));
+          const lo = cl.length ? Math.max(...cl) : null, hi = sq.length ? Math.min(...sq) : null; g = { cut: lo != null && hi != null ? (lo < hi ? (lo + hi) / 2 : hi - 1e-6) : hi != null ? hi - 1e-6 : lo + 1e-6, you: 1 }; }
+        else g = twoGroups(use.map(m.val));
+        if (!g) continue;
+        use.forEach(q => { const wide = hints.has(q.p.id) ? hints.get(q.p.id) === "square" : Math.log(m.val(q)) > g.cut; if (wide) { q.kind = "square"; q.why = hints.has(q.p.id) ? "You set this one as a test-area photo" : g.you ? "Wider than the shot you set as a test-area photo" : m.why + " — the test-area photo"; } else q.why = hints.has(q.p.id) ? "You set this one as a close-up" : g.you ? "Tighter than the shots you set as test-area photos" : "Tight shingle close-up"; }); break; } } }
   // 4) the category name for each kind
   for (const q of P) {
     const pre = bpre(q), k = q.kind;
@@ -225,6 +233,7 @@ export function plan(photos, opts = {}) {
       C(q, pre + name, q.why);
     }
   }
+  if (opts.overrides) for (const [id, cat] of opts.overrides) if (out.has(id)) { out.set(id, cat); why.set(id, "You moved this one"); }
   // order: categories in report order; side views one per direction first
   const order = [];
   const sideKey = q => { const c = centers[bldOf(q)]; if (q.x == null || !c) return 999; const b = bearing(q.x - c.x, q.y - c.y); return res ? (front == null ? 0 : (360 - ((b - front + 360) % 360)) % 360) : (315 - b + 360) % 360; };
