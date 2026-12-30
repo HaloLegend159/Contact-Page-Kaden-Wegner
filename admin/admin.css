@@ -518,3 +518,4 @@ a.ev{text-decoration:none;display:block}
 @media (max-width:640px){.whydl{grid-template-columns:1fr}.whyrow{grid-template-columns:1fr}}
 .fixline{margin:4px 0;font-size:14px}.fixline s{color:#a33}
 .fixnote{background:#eef6ee;border:1px solid #b9dcb9;border-radius:8px;padding:6px 10px;font-size:13px}
+#aiRes .good{color:#1d6b3a;font-weight:600}#aiRes .bad{color:var(--bad);font-weight:600}

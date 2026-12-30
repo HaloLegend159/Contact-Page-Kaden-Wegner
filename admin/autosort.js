@@ -180,7 +180,9 @@ export function plan(photos, opts = {}) {
   const bpre = q => { const n = bName(bldOf(q)); return n ? n + SEP : ""; };
   const relOf = q => { const c = centers[bldOf(q)]; if (q.tx == null || !c) return null; return bearing(q.tx - c.x, q.ty - c.y); };
   const angled = q => isFinite(q.g.pitch) && q.g.pitch > -75 && isFinite(q.g.yaw);
-  const byFace = q => angled(q) ? (q.g.yaw + 180 + 360) % 360 : null;
+  // the side a photo looks at: opposite the way the camera faced — unless the AI saw the roof sloping away from the camera (looking over a ridge)
+  const aiFacing = q => { const a = opts.useAI === false ? null : q.p.aiTag; return a && a.conf >= .55 && a.facing !== "unclear" ? a.facing : null; };
+  const byFace = q => angled(q) ? (q.g.yaw + (aiFacing(q) === "away" ? 0 : 180) + 360) % 360 : null;
   const byPos = q => { const c = centers[bldOf(q)]; return q.x == null || !c ? null : bearing(q.x - c.x, q.y - c.y); };
   const byAim = q => { const c = centers[bldOf(q)]; return q.tx == null || !c ? null : bearing(q.tx - c.x, q.ty - c.y); };
   const SIDE_FN = { face: byFace, pos: byPos, aim: byAim }, SIDE_WHY = { face: "the way the camera faced", pos: "where the drone was", aim: "where the camera was aimed" };
@@ -213,9 +215,21 @@ export function plan(photos, opts = {}) {
     if (q.reach != null ? q.reach >= .6 : q.f.v >= 3 && (q.f.rows === 0 || q.f.rows >= 18) && !(isFinite(q.g.pitch) && q.g.pitch > -60)) { q.kind = "slope"; q.why = "Whole roof slope from above (shingles too small to be a close-up)"; continue; }
     q.kind = "closeup"; q.why = "Shingle close-up";
   }
+  // 1b) what the AI saw in each photo (when it has looked): it decides the type of photo; how much roof a shingle shot covers still decides test square vs close-up
+  const AI_KIND = { top_view: "top", overview: "overview", side_view: "side", roof_slope: "slope", shingle_closeup: "closeup", test_square: "square", vent_or_pipe: "metals", flashing: "flashing", skylight: "other", chimney: "other", gutter_or_eave: "other", siding_or_trim: "other", other: "other" };
+  const AI_SAY = { top_view: "a top view", overview: "an overview", side_view: "a side view", roof_slope: "a roof slope", shingle_closeup: "a shingle close-up", test_square: "a chalked test square", vent_or_pipe: "a vent or pipe", flashing: "flashing", skylight: "a skylight", chimney: "a chimney", gutter_or_eave: "a gutter or eave", siding_or_trim: "siding or trim", other: "something else" };
+  for (const q of P) { const a = opts.useAI === false ? null : q.p.aiTag; if (!a || !AI_KIND[a.type]) continue; q.aiSaw = `${AI_SAY[a.type]} (${Math.round(a.conf * 100)}% sure)${a.note ? " — " + a.note : ""}${a.facing !== "unclear" ? `; roof ${a.facing === "toward" ? "faces the camera" : "slopes away from the camera"}` : ""}`;
+    if (a.conf < .55) { q.check = q.check || "The AI wasn't sure what this photo shows — check it"; continue; }
+    let k = AI_KIND[a.type];
+    if (k === "top" && !topSet.has(q)) k = "overview";            // one top view per house; other straight-down wide shots are overviews
+    if (q.kind === "top" && k === "overview") k = "top";
+    if (k === "square" && !a.chalk && q.kind !== "closeup") k = q.kind;
+    if (k === "closeup" && q.kind === "closeup") { q.ai = 1; q.why += " · the AI agrees"; continue; }
+    if (k === q.kind) { q.ai = 1; q.why += " · the AI agrees"; continue; }
+    q.why = `The AI saw ${AI_SAY[a.type]}` + (q.kind ? ` (the flight data and picture check said ${KIND_LABEL[q.kind] || q.kind})` : ""); q.kind = k; q.ai = 1; if (k === "square") q.aiSq = 1; }
   // 2) double-check against your sorted photos from other jobs
   let changed = 0;
-  if (opts.matcher) for (const q of P) { const m = opts.matcher.match(q.f, q.g.pitch); if (!m || m.kind === q.kind) continue;
+  if (opts.matcher) for (const q of P) { if (q.ai) continue; const m = opts.matcher.match(q.f, q.g.pitch); if (!m || m.kind === q.kind) continue;
     const big = opts.matcher.size >= 100; if (m.share >= (big ? .62 : .7) && m.n >= (big ? 4 : 5) && !(q.kind === "top" && m.kind === "overview")) { q.why = `Matched ${m.n} of 7 similar photos from your other jobs (${KIND_LABEL[m.kind]}) — the rules said ${KIND_LABEL[q.kind]}`; q.kind = m.kind; q.matched = 1; changed++; } }
   // 3b) which side of the roof each roof photo is on
   //  - vents, pipes and other details: the spot the camera was aimed at, compared with the middle of the house (you circle around them, so the camera direction says little)
@@ -225,6 +239,7 @@ export function plan(photos, opts = {}) {
   const roofKinds = new Set(["slope", "closeup", "square"]);
   for (const q of P) { if (q.kind !== "metals" && q.kind !== "flashing") continue; const t = tgtB(q); if (!t) continue;
     const lm = learned.element && learned.element !== "aim" && SIDE_FN[learned.element](q) != null ? learned.element : null;
+    if (aiFacing(q) && angled(q) && !lm) { q.face = byFace(q); q.faceWhy = `the camera faced ${dirName((q.g.yaw + 360) % 360)} and the AI saw the roof ${aiFacing(q) === "toward" ? "facing the camera" : "sloping away from it"}, so this side faces ${dirName(q.face)}`; if (t.d > 4.5 && angDiff(q.face, t.b) > 135) q.check = "The AI's view and the spot it was aimed at point to different sides — check which side it's on"; continue; }
     const nearMid = !lm && t.d < 4.5 && byFace(q) != null; if (nearMid) { q.face = byFace(q); q.faceWhy = `aimed near the middle of the roof (${t.d.toFixed(1)} m), so going by the way the camera faced: the side it looked at faces ${dirName(q.face)}`; if (t.d < 2.5 && angDiff(q.face, t.b) > 90) q.check = "Aimed at the middle of the roof — check which side it's on"; continue; }
     q.face = lm ? SIDE_FN[lm](q) : t.b; q.faceWhy = lm ? `going by ${SIDE_WHY[lm]} — your corrections showed that works best for vents and pipes` : `aimed at the ${dirName(t.b)} part of the roof`; if (angled(q) && angDiff(t.b, byFace(q)) > 120) q.check = "The spot it was aimed at and the way the camera faced point to different sides — check which side it's on"; }
   const seq = P.filter(q => roofKinds.has(q.kind) && q.t && faceOf(q) != null).sort((a, b) => a.t - b.t), runs = [];
@@ -288,10 +303,10 @@ export function plan(photos, opts = {}) {
   const rank = c => { const l = c.split(SEP).pop(); if (/Elements/.test(l) && /Slope/.test(c)) return 10 + ["Front Slope", "Right Slope", "Rear Slope", "Left Slope"].findIndex(x => c.includes(x)) + .3; const i = ["Top View", "Overview", "Overviews", "Side Views"].indexOf(l); if (i >= 0) return i; const sl = ["Front Slope", "Right Slope", "Rear Slope", "Left Slope"].findIndex(x => c.includes(x)); if (sl >= 0) return 10 + sl + (/Test Square/.test(c) ? .1 : /Close/.test(c) ? .2 : 0); if (/Roof Metals/.test(c)) return 20; if (/Other/.test(c)) return 30; return 15; };
   const cats = [...byCat.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, undefined, { numeric: true }));
   cats.forEach(c => byCat.get(c).forEach(q => order.push(q.p.id)));
-  const checks = new Map(P.filter(q => q.check && out.has(q.p.id) && /Slope|Roof/.test(out.get(q.p.id))).map(q => [q.p.id, q.check]));
+  const checks = new Map(P.filter(q => q.check && out.has(q.p.id)).map(q => [q.p.id, q.check]));
   // everything the sorter knew about each photo, for the "Why?" view
   const facts = new Map(P.map(q => { const t = tgtB(q), f = q.f || {}, g = q.g || {};
-    return [q.p.id, { cat: out.get(q.p.id), why: why.get(q.p.id), check: q.check || "", kind: KIND_LABEL[q.kind] || q.kind,
+    return [q.p.id, { cat: out.get(q.p.id), why: why.get(q.p.id), check: q.check || "", ai: q.aiSaw || "", kind: KIND_LABEL[q.kind] || q.kind,
       flight: geoOk(q) ? [isFinite(g.alt) ? `${g.alt} m up` : "", isFinite(g.pitch) ? `camera tilted ${Math.round(-g.pitch)}° down` : "", isFinite(g.yaw) ? `facing ${dirName((g.yaw + 360) % 360)} (${Math.round((g.yaw + 360) % 360)}°)` : "", g.f35 ? `${g.f35}mm lens` : ""].filter(Boolean).join(" · ") : "No flight data",
       place: q.x != null && centers[bldOf(q)] ? `drone ${Math.round(Math.hypot(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y))} m ${dirName(bearing(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y))} of the middle of the house` + (t ? ` · aimed ${t.d.toFixed(1)} m ${dirName(t.b)} of the middle` : "") : "",
       side: faceOf(q) != null && ["slope", "closeup", "square", "metals"].includes(q.kind) ? `${slopeName(q) || roofSec(q) || ""} — ${howFound(q)}` : "",

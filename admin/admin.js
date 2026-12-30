@@ -4,6 +4,7 @@ import { renderJobs, renderJob, newJob, jobState, autoTitle, drawJobHead } from 
 import { renderReports, renderReport, newReportFor } from "./reports.js";
 import { renderBilling, renderDoc, startDoc, normalizeDoc } from "./billing.js";
 import { firebaseConfig } from "../portal/firebase-config.js";
+import { testAI, DEFAULT_MODEL } from "./ai.js";
 
 const app = $("#app");
 const LOGO = "../assets/SkyGUARD2.png";
@@ -157,6 +158,16 @@ function renderSettings(el) {
     <li>Click <b>Copy command</b> below, paste it into Cloud Shell, and press <b>Enter</b>.<div class="cmd"><code id="corsCmd">${esc(`${CORS_CMD}`)}</code><button class="btn sm" id="corsCopy">Copy command</button></div></li>
     <li>When it says <b>Updated</b> (or shows no error), come back here and click <b>Test downloads</b>.</li></ol>
     <p class="mini">Until it’s on, clients can still save photos one at a time — the download buttons fall back to that automatically.</p></details></div></section>
+  <section class="card" id="aiCard"><div class="card-h"><h2>AI photo sorting</h2><button class="btn sm" id="aiTest">Test AI</button></div><div class="card-b">
+   <p style="margin:0 0 8px">Auto-sort can ask Google's Gemini AI what's in each photo (vent, flashing, skylight, chimney, gutter, test square…) and which way the roof in it faces. Sides still come from your flight data. Each photo is looked at once and the answer is saved, so re-sorting costs nothing. Expect about 1–2¢ per job.</p>
+   <div class="grid2">${f("aiSiteKey", "reCAPTCHA Enterprise site key", { ph: "from step 2 below" })}${f("aiModel", "AI model <small>(leave blank for the cheapest)</small>", { ph: DEFAULT_MODEL })}</div>
+   <div id="aiRes"></div>
+   <details class="more" ${S().aiSiteKey ? "" : "open"}><summary>How to turn it on (about 10 minutes, one time)</summary><ol class="steps">
+    <li>Open <a href="https://console.firebase.google.com/project/${esc(firebaseConfig.projectId)}/ailogic" target="_blank" rel="noopener">Firebase console → AI Logic</a>, click <b>Get started</b>, choose <b>Gemini Developer API</b>, and finish the steps. You're already on the Blaze plan, so it uses pay-as-you-go pricing.</li>
+    <li>Open <a href="https://console.firebase.google.com/project/${esc(firebaseConfig.projectId)}/appcheck" target="_blank" rel="noopener">Firebase console → App Check</a> → <b>Apps</b>, pick your web app, and register it with <b>reCAPTCHA Enterprise</b>. If it asks for a site key, create one in <a href="https://console.cloud.google.com/security/recaptcha?project=${esc(firebaseConfig.projectId)}" target="_blank" rel="noopener">Google Cloud → reCAPTCHA</a> (type: <b>Website</b>, domain: <b>skyguard-services.com</b>). Paste the site key above and click <b>Save</b> at the bottom of this page.</li>
+    <li>Back in <b>App Check</b> → <b>APIs</b>, find <b>Firebase AI Logic</b> and click <b>Enforce</b>. This makes sure only your website can use your AI. Only turn it on for AI Logic, not Firestore or Storage.</li>
+    <li>Set a spending cap: <a href="https://console.cloud.google.com/billing/budgets?project=${esc(firebaseConfig.projectId)}" target="_blank" rel="noopener">Google Cloud → Budgets &amp; alerts</a> → <b>Create budget</b>, e.g. $5 a month with email alerts.</li>
+    <li>Reload this page, then click <b>Test AI</b>.</li></ol></details></div></section>
   <section class="card"><div class="card-h"><h2>Data</h2></div><div class="card-b">
    <p style="margin:0 0 12px">Bring in your estimates and invoices from the offline <b>SkyGuard Billing</b> file: open it, choose <b>Documents → Export backup</b>, then import that .json file here.</p>
    <div class="row"><button class="btn pri" id="imp">Import billing backup</button><input type="file" id="impIn" accept=".json,application/json" hidden><button class="btn" id="exp">${ico("dl")} Export everything</button></div>
@@ -186,6 +197,11 @@ function renderSettings(el) {
   };
   $("#setSave").onclick = save;
   $("#corsCopy").onclick = () => copy($("#corsCmd").textContent, "Command copied — paste it into Cloud Shell");
+  $("#aiTest").onclick = async () => { const b = $("#aiTest"), out = $("#aiRes"); if (!d.aiSiteKey) { out.innerHTML = `<p class="bad">Add the site key first (step 2), then click Save.</p>`; return; }
+    b.disabled = true; b.textContent = "Testing…"; out.innerHTML = "";
+    try { const r = await testAI(d); out.innerHTML = `<p class="good">✓ The AI is working (model ${esc(r.model)}). Auto-sort will use it.</p>`; }
+    catch (e) { const m = String(e?.message || e); out.innerHTML = `<p class="bad">✗ ${esc(m.slice(0, 220))}</p><p class="mini">${/app.?check|attestation|recaptcha/i.test(m) ? "App Check isn't set up yet, or the site key is wrong (steps 2–3). If you just saved the key, reload this page and test again." : /not been used|disabled|enable/i.test(m) ? "AI Logic isn't switched on yet (step 1). It can take a few minutes after enabling." : /quota|429|billing/i.test(m) ? "Google refused because of a quota or billing limit. Check your billing in Google Cloud." : "Check steps 1–3, then reload and try again."}</p>`; }
+    finally { b.disabled = false; b.textContent = "Test AI"; } };
   $("#dlTest").onclick = async () => { const res = $("#dlRes"), b = $("#dlTest"); b.disabled = true; b.textContent = "Testing…"; res.innerHTML = "";
     try { const r = state.reports.find(r => r.shared) || state.reports[0]; if (!r) { res.innerHTML = `<p class="note">Upload some photos to a report first, then test.</p>`; return; }
       const ps = await new Promise((ok, no) => { let un = null, d = false; un = fb.watch(`reports/${r.id}/photos`, (l, c) => { if (d || (c && !l.length)) return; d = true; setTimeout(() => un && un()); ok(l); }, no); });
