@@ -8,6 +8,7 @@ import { getFirestore, doc, getDoc, getDocs, setDoc, deleteDoc, collection, onSn
 import { getStorage, ref, uploadBytesResumable, getDownloadURL, deleteObject, updateMetadata }
   from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
 
+export const fbApp = () => app;
 export const configured = !String(firebaseConfig.apiKey || "").startsWith("PASTE");
 export { SITE_URL };
 let app, auth, db, st;
