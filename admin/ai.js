@@ -107,3 +107,67 @@ export async function testAI(cfg) {
   const r = await m.generateContent([{ text: "Photo 1:" }, { inlineData: { data: cv.toDataURL("image/jpeg").split(",")[1], mimeType: "image/jpeg" } }]);
   return { model: modelName, ok: !!JSON.parse(r.response.text() || "{}").photos };
 }
+
+/* ---------- finding odd-angle roof photos on the top view ----------
+   The top view is sent with numbered dots (where the drone was) and arrows (which way the camera pointed),
+   together with up to 6 close-ups. The AI finds the spot each close-up shows and says which way that roof surface slopes down.
+   Sides then come from the roof itself, not from the angle the photo was taken at. */
+export const SPOT_VERSION = 1;
+export const SPOT_MODEL = "gemini-2.5-flash";       // a slightly stronger model for this — only a handful of photos per job
+const SPOT_PER = 6, DIRS8 = ["up", "up_right", "right", "down_right", "down", "down_left", "left", "up_left"];
+const SPOT_PROMPT = `Image A is a drone photo looking straight down at a house roof. Image A's "up" is NOT north.
+Each numbered yellow dot in image A is where the drone was when it took close-up photo of that number, and the red arrow from the dot shows the direction the camera was pointing. A red ring instead of an arrow means the camera pointed straight down, so the close-up shows the roof right under the dot.
+For each numbered close-up photo: find the spot on the roof in image A that the close-up shows (use the dot, the arrow, and the shapes you can see: ridges, hips, valleys, vents, pipes, chimneys, roof edges).
+Then say which way THAT roof surface slopes downhill in image A: up, up_right, right, down_right, down, down_left, left, up_left, or flat.
+A vent or pipe is on the roof surface around it, not the one beyond the ridge. Give x and y of the spot as fractions of image A (0,0 top-left, 1,1 bottom-right), a confidence 0-1, and a note of at most 8 words.`;
+let spotModel = null, spotName = null;
+async function getSpotModel(cfg) {
+  const name = (cfg.aiSpotModel || SPOT_MODEL).trim(); if (spotModel && spotName === name) return spotModel;
+  await getModel(cfg); // sets up App Check
+  const { getAI, getGenerativeModel, GoogleAIBackend, Schema } = await import(V + "firebase-ai.js");
+  const ai = getAI(fbApp(), { backend: new GoogleAIBackend() });
+  const schema = Schema.object({ properties: { photos: Schema.array({ items: Schema.object({ properties: {
+    n: Schema.number(), x: Schema.number(), y: Schema.number(), downhill: Schema.enumString({ enum: [...DIRS8, "flat"] }), confidence: Schema.number(), note: Schema.string() } }) }) } });
+  spotModel = getGenerativeModel(ai, { model: name, systemInstruction: SPOT_PROMPT, generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0, maxOutputTokens: 120 * SPOT_PER } });
+  spotName = name; return spotModel;
+}
+/* where a photo was taken, in fractions of the top-view image, from both photos' flight data */
+export function onTopView(top, g) {
+  const T = top.sortGeo || {}; if (![T.lat, T.lon, T.alt, T.yaw, g?.lat, g?.lon].every(isFinite)) return null;
+  const R = Math.PI / 180, ar = top.w && top.h ? top.h / top.w : 9 / 16, widthM = Math.max(5, T.alt) * 36 / (T.f35 || 24);
+  const ex = (g.lon - T.lon) * 111320 * Math.cos(T.lat * R), ny = (g.lat - T.lat) * 110540, a = T.yaw * R;
+  const u = ex * Math.cos(a) - ny * Math.sin(a), v = ex * Math.sin(a) + ny * Math.cos(a);
+  const x = .5 + u / widthM, y = .5 - v / (widthM * ar), d = ((g.yaw ?? 0) - T.yaw) * R;
+  return { x, y, dx: Math.sin(d), dy: -Math.cos(d), down: (g.pitch ?? -45) <= -80 };
+}
+async function topCanvas(top, items) {
+  const r = await fetch(top.webUrl || top.thumbUrl, { cache: "no-store" }); const bm = await createImageBitmap(await r.blob());
+  const W = 1024, H = Math.round(W * bm.height / bm.width), cv = document.createElement("canvas"); cv.width = W; cv.height = H; const c = cv.getContext("2d"); c.drawImage(bm, 0, 0, W, H); bm.close && bm.close();
+  items.forEach((it, k) => { const X = Math.max(14, Math.min(W - 14, it.pos.x * W)), Y = Math.max(14, Math.min(H - 14, it.pos.y * H)), L = 70;
+    if (it.pos.down) { c.strokeStyle = "#ff1e1e"; c.lineWidth = 4; c.beginPath(); c.arc(X, Y, 26, 0, 7); c.stroke(); }
+    else { c.strokeStyle = "#ff1e1e"; c.lineWidth = 5; c.beginPath(); c.moveTo(X, Y); const X2 = X + it.pos.dx * L, Y2 = Y + it.pos.dy * L; c.lineTo(X2, Y2); c.stroke();
+    const ang = Math.atan2(Y2 - Y, X2 - X); c.beginPath(); c.moveTo(X2, Y2); c.lineTo(X2 - 16 * Math.cos(ang - .5), Y2 - 16 * Math.sin(ang - .5)); c.lineTo(X2 - 16 * Math.cos(ang + .5), Y2 - 16 * Math.sin(ang + .5)); c.closePath(); c.fillStyle = "#ff1e1e"; c.fill(); }
+    c.fillStyle = "#ffe600"; c.beginPath(); c.arc(X, Y, 13, 0, 7); c.fill(); c.fillStyle = "#000"; c.font = "bold 18px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(k + 1), X, Y + 1); });
+  return cv.toDataURL("image/jpeg", .85).split(",")[1];
+}
+/* items: [{ p, pos }] — pos from onTopView. Saves p.aiSpot = { v, top, x, y, down (degrees in the top view, 0 = up), conf, note } */
+export async function spotPhotos(top, items, cfg, { onSpot, onProg } = {}) {
+  const todo = items.filter(it => !it.p.aiSpot || it.p.aiSpot.v !== SPOT_VERSION || it.p.aiSpot.top !== top.id);
+  // dots in one request are kept apart so the AI can't mix them up
+  const groups = [], left = [...todo]; while (left.length) { const g = []; for (let i = 0; i < left.length && g.length < SPOT_PER; i++) { const it = left[i]; if (g.every(o => Math.hypot(o.pos.x - it.pos.x, (o.pos.y - it.pos.y) * .56) > .08)) { g.push(it); left.splice(i--, 1); } } groups.push(g); }
+  let done = 0, failed = 0; onProg && onProg(0, todo.length); if (!todo.length) return { asked: 0, failed: 0 };
+  const m = await getSpotModel(cfg);
+  for (const g of groups) {
+    try {
+      const parts = [{ text: "Image A:" }, { inlineData: { data: await topCanvas(top, g), mimeType: "image/jpeg" } }];
+      for (let k = 0; k < g.length; k++) parts.push({ text: `Close-up photo ${k + 1}:` }, { inlineData: { data: await photoB64(g[k].p), mimeType: "image/jpeg" } });
+      let res; for (let t = 0; ; t++) { try { res = await m.generateContent(parts); break; } catch (e) { if (t < 3 && /429|quota|rate|exhausted|503|overloaded|unavailable/i.test(String(e?.message || e))) { await wait(3000 * 2 ** t); continue; } throw e; } }
+      (JSON.parse(res.response.text() || "{}").photos || []).forEach(o => { const it = g[(o.n || 0) - 1]; if (!it) return; const di = DIRS8.indexOf(o.downhill);
+        const spot = { v: SPOT_VERSION, top: top.id, x: +o.x || 0, y: +o.y || 0, down: di >= 0 ? di * 45 : null, conf: Math.max(0, Math.min(1, +o.confidence || 0)), note: String(o.note || "").slice(0, 80), model: spotName };
+        it.p.aiSpot = spot; onSpot && onSpot(it.p, spot); });
+    } catch (e) { if (/app.?check|403|permission|billing|disabled/i.test(String(e?.message || e))) throw e; failed += g.length; }
+    done += g.length; onProg && onProg(done, todo.length);
+  }
+  return { asked: todo.length, failed };
+}
+export { topCanvas as _topCanvas };

@@ -1,5 +1,5 @@
 // SkyGuard admin — inspection reports: progress, photos, findings, files and client sharing.
-import { tagPhotos, AI_VERSION } from "./ai.js";
+import { tagPhotos, AI_VERSION, spotPhotos, onTopView } from "./ai.js";
 import { readMeta, pixelFeatures, plan as sortPlan, FRONT_OPTS, catKind, makeMatcher } from "./autosort.js";
 import { fb, SG, state, S, $, $$, upsert, go, photosLink, repRoute, jobNo, nextJobNo, esc, today, fmtD, fmtLong, clone, uid, token, calc, statusOf, LBL, money, ico, toast, modal, confirmBox, menu, debounce, blankClient, clientDatalist, findClient, mailto, smsto, firstName, signature, reportLink, copy, nextNum, fmtSize, ago, publishReport, unpublishReport, buildPublicReport, isLocked, lockOn, payInfo, lockSig } from "./core.js";
 
@@ -319,7 +319,7 @@ const childrenOf = (node, nodes) => nodes.filter(n => node ? n.startsWith(node +
 const inFilt = (p, f) => !f.size || [...f].some(k => k === "_none" ? !p.category : k === "_hidden" ? p.hidden : under(p.category, k));
 function catsInUse() { return allNodes(); }
 /* the reasoning behind one photo's category, as rows */
-const WHY_ROWS = [["why", "Why it went here"], ["ai", "What the AI saw"], ["check", "⚠ Not sure about"], ["kind", "Type of photo"], ["side", "Which side"], ["flight", "Flight data"], ["place", "Where the drone was"], ["reach", "How much roof it shows"], ["picture", "What's in the picture"], ["time", "Taken at"]];
+const WHY_ROWS = [["why", "Why it went here"], ["ai", "What the AI saw"], ["spot", "Where the AI found it"], ["check", "⚠ Not sure about"], ["kind", "Type of photo"], ["side", "Which side"], ["flight", "Flight data"], ["place", "Where the drone was"], ["reach", "How much roof it shows"], ["picture", "What's in the picture"], ["time", "Taken at"]];
 const whyHTML = f => f ? `<dl class="whydl">${WHY_ROWS.filter(([k]) => f[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(f[k])}</dd>`).join("")}</dl>` : `<p class="sub">No reasoning saved for this photo.</p>`;
 function fixesModal() {
   const list = ctx.photos.filter(isFix);
@@ -386,7 +386,17 @@ function autoSortModal() {
         if ($("#asAI", ov).checked) { const fresh = list.filter(p => !p.aiTag || p.aiTag.v !== AI_VERSION).length;
           try { const r = await tagPhotos(list, S(), { onTag: (p, tag) => fb.merge(`reports/${ctx.id}/photos/${p.id}`, { aiTag: tag }).catch(() => {}),
               onProg: (n, t) => { const b = $("#asBody", ov); if (b && t) b.innerHTML = `<div class="sub">The AI is looking at the photos… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; } });
-            aiNote = ` The AI looked at ${list.length - r.failed} of ${list.length} photos${fresh ? ` (${fresh} new, ${fresh * .0001 < .01 ? "under 1¢" : "about $" + (fresh * .0001).toFixed(2)})` : " (all remembered from before — no cost)"}${r.failed ? ` — ${r.failed} couldn't be read, so they're sorted without it` : ""}.`; }
+            // odd-angle roof photos (vents, pipes, flashing, skylights, chimneys, and angled close-ups): find them on the top view
+            const top = list.filter(p => p.aiTag?.type === "top_view" && isFinite(p.sortGeo?.alt)).sort((a, b) => b.sortGeo.alt - a.sortGeo.alt)[0]
+              || list.filter(p => (p.sortGeo?.pitch ?? 0) <= -80 && isFinite(p.sortGeo?.alt)).sort((a, b) => b.sortGeo.alt - a.sortGeo.alt)[0];
+            let spotN = 0, spotFail = 0;
+            if (top) { const items = list.filter(p => p !== top && p.sortGeo && (["vent_or_pipe", "flashing", "skylight", "chimney"].includes(p.aiTag?.type) || (["shingle_closeup", "test_square", "roof_slope"].includes(p.aiTag?.type) && (p.sortGeo.pitch ?? -90) > -70)))
+                .map(p => ({ p, pos: onTopView(top, p.sortGeo) })).filter(it => it.pos && it.pos.x > -.1 && it.pos.x < 1.1 && it.pos.y > -.1 && it.pos.y < 1.1);
+              const sr = await spotPhotos(top, items, S(), { onSpot: (p, spot) => fb.merge(`reports/${ctx.id}/photos/${p.id}`, { aiSpot: spot }).catch(() => {}),
+                onProg: (n, t) => { const b = $("#asBody", ov); if (b && t) b.innerHTML = `<div class="sub">The AI is finding vents and odd-angle shots on the top view… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; } });
+              spotN = items.length - sr.failed; spotFail = sr.failed; }
+            aiNote = (spotN ? ` The AI placed ${spotN} vent and odd-angle photo${spotN === 1 ? "" : "s"} on the top view to tell their side.` : "") + (spotFail ? ` ${spotFail} couldn't be placed.` : "");
+            aiNote += ` The AI looked at ${list.length - r.failed} of ${list.length} photos${fresh ? ` (${fresh} new, ${fresh * .0001 < .01 ? "under 1¢" : "about $" + (fresh * .0001).toFixed(2)})` : " (all remembered from before — no cost)"}${r.failed ? ` — ${r.failed} couldn't be read, so they're sorted without it` : ""}.`; }
           catch (e) { aiNote = ` <b>The AI couldn't run:</b> ${esc(String(e?.message || e).slice(0, 160))} — sorted without it. Check Settings → AI photo sorting.`; } }
         if ($("#asLib", ov).checked) { try { const lib = await sortLibrary($("#asLay", ov).value, (n, t, what) => { const b = $("#asBody", ov); if (b) b.innerHTML = `<div class="sub">${what}… ${n} of ${t}</div><div class="bar" style="margin-top:8px"><i style="width:${Math.round(n / Math.max(1, t) * 100)}%"></i></div>`; });
           // photos you've already sorted in this job count too

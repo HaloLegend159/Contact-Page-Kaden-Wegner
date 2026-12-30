@@ -237,7 +237,11 @@ export function plan(photos, opts = {}) {
   const tgtB = q => { const c = centers[bldOf(q)]; if (q.tx == null || !c) return null; const d = Math.hypot(q.tx - c.x, q.ty - c.y); return { b: bearing(q.tx - c.x, q.ty - c.y), d }; };
   const angDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
   const roofKinds = new Set(["slope", "closeup", "square"]);
-  for (const q of P) { if (q.kind !== "metals" && q.kind !== "flashing") continue; const t = tgtB(q); if (!t) continue;
+  // the AI found it on the top view: the side is the way that roof surface slopes down (the most reliable answer, whatever angle the photo was taken from)
+  for (const q of P) { const sp = opts.useAI === false ? null : q.p.aiSpot, tq = sp && P.find(o => o.p.id === sp.top);
+    if (!sp || sp.down == null || sp.conf < .5 || !tq || !isFinite(tq.g.yaw)) continue;
+    q.face = (tq.g.yaw + sp.down + 360) % 360; q.spotted = 1; q.faceWhy = `the AI found it on the top view, on roof that slopes down toward the ${dirName(q.face)} (${Math.round(sp.conf * 100)}% sure${sp.note ? " — " + sp.note : ""})`; q.check = ""; }
+  for (const q of P) { if (q.kind !== "metals" && q.kind !== "flashing") continue; if (q.spotted) continue; const t = tgtB(q); if (!t) continue;
     const lm = learned.element && learned.element !== "aim" && SIDE_FN[learned.element](q) != null ? learned.element : null;
     if (aiFacing(q) && angled(q) && !lm) { q.face = byFace(q); q.faceWhy = `the camera faced ${dirName((q.g.yaw + 360) % 360)} and the AI saw the roof ${aiFacing(q) === "toward" ? "facing the camera" : "sloping away from it"}, so this side faces ${dirName(q.face)}`; if (t.d > 4.5 && angDiff(q.face, t.b) > 135) q.check = "The AI's view and the spot it was aimed at point to different sides — check which side it's on"; continue; }
     const nearMid = !lm && t.d < 4.5 && byFace(q) != null; if (nearMid) { q.face = byFace(q); q.faceWhy = `aimed near the middle of the roof (${t.d.toFixed(1)} m), so going by the way the camera faced: the side it looked at faces ${dirName(q.face)}`; if (t.d < 2.5 && angDiff(q.face, t.b) > 90) q.check = "Aimed at the middle of the roof — check which side it's on"; continue; }
@@ -247,10 +251,10 @@ export function plan(photos, opts = {}) {
     if (last && q.t - last.t <= 25000 && (!angled(q) || !angled(last) || angDiff(q.g.yaw, last.g.yaw) <= 35)) r.push(q); else runs.push([q]); }
   for (const r of runs) { if (r.length < 2) continue; const votes = {}; r.forEach(q => { const sl = slopeName(q) || "?"; votes[sl] = (votes[sl] || 0) + 1; });
     const [top, n] = Object.entries(votes).sort((a, b) => b[1] - a[1])[0]; if (top === "?") continue;
-    if (n / r.length >= .6) { const ref = r.find(q => slopeName(q) === top), f = faceOf(ref); r.forEach(q => { if (slopeName(q) !== top) { q.face = f; q.faceWhy = `taken in the same quick run as ${n} other ${top} photos`; } }); }
-    else r.forEach(q => q.check = "Photos taken around this one point different ways — check which side it's on"); }
+    if (n / r.length >= .6) { const ref = r.find(q => slopeName(q) === top), f = faceOf(ref); r.forEach(q => { if (slopeName(q) !== top && !q.spotted) { q.face = f; q.faceWhy = `taken in the same quick run as ${n} other ${top} photos`; } }); }
+    else r.filter(q => !q.spotted).forEach(q => q.check = "Photos taken around this one point different ways — check which side it's on"); }
   // shingle photos where the camera direction and the aim point disagree a lot
-  for (const q of seq) { const t = tgtB(q); if (t && t.d > 4 && angled(q) && !q.check && q.face == null && angDiff(t.b, faceOf(q)) > 110) q.check = "Camera direction and position point to different sides — check which side it's on"; }
+  for (const q of seq) { const t = tgtB(q); if (t && t.d > 4 && angled(q) && !q.check && q.face == null && !q.spotted && angDiff(t.b, faceOf(q)) > 110) q.check = "Camera direction and position point to different sides — check which side it's on"; }
   // 3) test squares vs close-ups: on each slope, the wider shots are the test-area photos and the tight ones are the close-ups.
   //    "Wider" is judged by how much roof fits in the frame: height ÷ lens zoom when the drone saved them, otherwise the number of shingle rows in the picture.
   // split into a wide group and a tight group (Otsu's method on the log scale: the cut that keeps each group tightest)
@@ -306,7 +310,7 @@ export function plan(photos, opts = {}) {
   const checks = new Map(P.filter(q => q.check && out.has(q.p.id)).map(q => [q.p.id, q.check]));
   // everything the sorter knew about each photo, for the "Why?" view
   const facts = new Map(P.map(q => { const t = tgtB(q), f = q.f || {}, g = q.g || {};
-    return [q.p.id, { cat: out.get(q.p.id), why: why.get(q.p.id), check: q.check || "", ai: q.aiSaw || "", kind: KIND_LABEL[q.kind] || q.kind,
+    return [q.p.id, { cat: out.get(q.p.id), why: why.get(q.p.id), check: q.check || "", ai: q.aiSaw || "", spot: q.spotted ? q.faceWhy : "", kind: KIND_LABEL[q.kind] || q.kind,
       flight: geoOk(q) ? [isFinite(g.alt) ? `${g.alt} m up` : "", isFinite(g.pitch) ? `camera tilted ${Math.round(-g.pitch)}° down` : "", isFinite(g.yaw) ? `facing ${dirName((g.yaw + 360) % 360)} (${Math.round((g.yaw + 360) % 360)}°)` : "", g.f35 ? `${g.f35}mm lens` : ""].filter(Boolean).join(" · ") : "No flight data",
       place: q.x != null && centers[bldOf(q)] ? `drone ${Math.round(Math.hypot(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y))} m ${dirName(bearing(q.x - centers[bldOf(q)].x, q.y - centers[bldOf(q)].y))} of the middle of the house` + (t ? ` · aimed ${t.d.toFixed(1)} m ${dirName(t.b)} of the middle` : "") : "",
       side: faceOf(q) != null && ["slope", "closeup", "square", "metals"].includes(q.kind) ? `${slopeName(q) || roofSec(q) || ""} — ${howFound(q)}` : "",
