@@ -327,7 +327,7 @@ function fixesModal() {
       : `<div class="empty">No corrections yet. When you move a photo that auto-sort placed, it shows up here and auto-sort learns from it.</div>`,
     foot: `<button class="btn" data-close>Close</button>`,
     onMount: (ov, close) => { ov.addEventListener("click", async e => { const b = e.target.closest("[data-unfix]"); if (!b) return; const p = ctx.photos.find(x => x.id === b.dataset.unfix); if (!p) return;
-      try { await fb.merge(`reports/${ctx.id}/photos/${p.id}`, { category: p.sortAuto }); p.category = p.sortAuto; b.closest(".whyrow").remove(); toast("Put back"); } catch (err) { toast("Couldn’t save — check your connection"); } }); } });
+      try { await fb.merge(`reports/${ctx.id}/photos/${p.id}`, { category: p.sortAuto }); p.category = p.sortAuto; b.closest(".whyrow").remove(); toast("Put back"); drawTab(); } catch (err) { toast("Couldn’t save — check your connection"); } }); } });
 }
 function whyAllModal(res) {
   const ids = res.cats.flatMap(c => c.ids);
@@ -354,13 +354,15 @@ function autoSortModal() {
     body: `<div class="grid3"><label class="f">Which photos<select id="asWho">${unc.length ? `<option value="unc">Only photos with no category (${unc.length})</option>` : ""}<option value="all">All photos (${all.length}) — re-sort everything</option></select></label>
       <label class="f">Layout<select id="asLay"><option value="residential" ${resGuess ? "selected" : ""}>Residential — Front / Right / Rear / Left slopes</option><option value="commercial" ${resGuess ? "" : "selected"}>Commercial — roof sections by direction</option></select></label>
       <label class="f" id="asFrontF">Front of the house faces<select id="asFront"><option value="auto">Auto</option>${FRONT_OPTS.map(d => `<option>${d}</option>`).join("")}</select></label></div>
+      ${ctx.photos.filter(isFix).length ? `<label class="chk" style="margin-top:10px"><input type="checkbox" id="asKeep" checked> Keep the ${ctx.photos.filter(isFix).length} photo${ctx.photos.filter(isFix).length === 1 ? "" : "s"} I corrected where I put ${ctx.photos.filter(isFix).length === 1 ? "it" : "them"} <small class="sub">(untick to let a new front re-sort them too)</small></label>` : ""}
       <label class="chk" style="margin-top:10px"><input type="checkbox" id="asLib" ${state.reports.length > 1 ? "checked" : "disabled"}> Double-check against my sorted photos from other jobs</label>
       <div id="asBody" style="margin-top:12px"><div class="sub">Reading flight data…</div></div>`,
     foot: `<span class="sub" id="asNote" style="margin-right:auto"></span><button class="btn" id="asFix">Corrections${ctx.photos.filter(isFix).length ? ` (${ctx.photos.filter(isFix).length})` : ""}</button><button class="btn" id="asWhy" disabled>Why? Show the reasoning</button><button class="btn" data-close>Cancel</button><button class="btn pri" id="asGo" disabled>Apply</button>`,
     onMount: async (ov, close) => {
       let res = null, busy = false, matcher = null, sideL = null; const overrides = new Map(), hints = new Map(), open = new Set();
       // photos you already corrected keep your choice when re-sorting
-      const fixed = ctx.photos.filter(isFix); fixed.forEach(p => overrides.set(p.id, p.category)); const who = () => $("#asWho", ov).value === "all" ? all : unc;
+      const fixed = ctx.photos.filter(isFix); fixed.forEach(p => overrides.set(p.id, p.category));
+      const keepFix = () => !$("#asKeep", ov) || $("#asKeep", ov).checked; const who = () => $("#asWho", ov).value === "all" ? all : unc;
       const draw = () => {
         const list = who(); if (!list.length) { $("#asBody", ov).innerHTML = `<div class="empty">No photos to sort.</div>`; return; }
         $("#asFrontF", ov).style.display = $("#asLay", ov).value === "residential" ? "" : "none";
@@ -386,7 +388,8 @@ function autoSortModal() {
         busy = false; if (!document.body.contains(ov)) return; draw(); if (failed) $("#asNote", ov).textContent = `${failed} photo${failed === 1 ? "" : "s"} couldn't be read fully`; };
       // click a photo in the preview to put it somewhere else; moving one between Test Square and Close-ups re-splits that slope around it
       $("#asBody", ov).addEventListener("click", e => {
-        const fr = e.target.closest("[data-asfront]"); if (fr) { ctx.R.sortFront = fr.dataset.asfront; change(false); return draw(); }
+        const fr = e.target.closest("[data-asfront]"); if (fr) { ctx.R.sortFront = fr.dataset.asfront; $("#asFront", ov).value = "auto"; change(false); draw(); const locked = fixed.filter(p => overrides.get(p.id) === p.category).length;
+          toast(`Front set — slopes renamed to match${locked ? ` (${locked} photo${locked === 1 ? "" : "s"} you corrected kept where you put ${locked === 1 ? "it" : "them"})` : ""}`); return; }
         const mo = e.target.closest("[data-asmore]"); if (mo) { open.add(mo.dataset.asmore); return draw(); }
         const b = e.target.closest("[data-asp]"); if (!b || !res) return; const id = b.dataset.asp, cur = res.cats.find(c => c.ids.includes(id))?.cat || "";
         const slope = segs(cur).length > 1 && /Test Square|Close-ups/.test(lastSeg(cur)) ? segs(cur)[0] : /^(Test Squares|Roof Close-ups)/.test(cur) ? "" : null;
@@ -402,7 +405,8 @@ function autoSortModal() {
           Object.assign(pop.style, { position: "fixed", zIndex: 90, right: "auto", top: Math.min(r.bottom + 4, innerHeight - pop.offsetHeight - 8) + "px", left: Math.min(r.left, innerWidth - pop.offsetWidth - 8) + "px", maxHeight: "60vh", overflow: "auto" }); } });
       $("#asWhy", ov).onclick = () => res && whyAllModal(res);
       $("#asFix", ov).onclick = () => fixesModal();
-      $("#asWho", ov).onchange = run; $("#asLib", ov).onchange = () => $("#asLib", ov).checked && !matcher ? run() : draw(); $("#asLay", ov).onchange = () => { matcher = null; $("#asLib", ov).checked ? run() : draw(); }; $("#asFront", ov).onchange = draw;
+      $("#asWho", ov).onchange = run; $("#asLib", ov).onchange = () => $("#asLib", ov).checked && !matcher ? run() : draw(); if ($("#asKeep", ov)) $("#asKeep", ov).onchange = () => { fixed.forEach(p => { if (keepFix()) overrides.set(p.id, p.category); else if (overrides.get(p.id) === p.category) overrides.delete(p.id); }); draw(); };
+      $("#asLay", ov).onchange = () => { matcher = null; $("#asLib", ov).checked ? run() : draw(); }; $("#asFront", ov).onchange = draw;
       $("#asGo", ov).onclick = async () => {
         if (!res) return; const list = who(), ids = new Set(list.map(p => p.id)), b = $("#asGo", ov); b.disabled = true; b.textContent = "Sorting…";
         const catOf = new Map(); res.cats.forEach(c => c.ids.forEach(id => catOf.set(id, c.cat)));
@@ -410,6 +414,7 @@ function autoSortModal() {
         // sorted photos go in report order; the rest keep their place after them
         const rest = ctx.photos.filter(p => !ids.has(p.id)), seq = [...res.order.map(id => ctx.photos.find(p => p.id === id)).filter(Boolean), ...rest];
         try { await fb.putMany(seq.map((p, i) => { const n = { ...p, order: i }; if (catOf.has(p.id)) { n.category = catOf.get(p.id); const f = res.facts?.get(p.id); if (f) { n.sortWhy = Object.fromEntries(WHY_ROWS.map(([k]) => [k, f[k] || ""]).filter(([, v]) => v)); if (!isFix(p) || !overrides.has(p.id)) n.sortAuto = f.auto; n.sortSides = f.sides; n.sortGroup = f.group; } } return { path: `reports/${ctx.id}/photos/${p.id}`, data: n }; }));
+          seq.forEach((p, i) => { p.order = i; if (catOf.has(p.id)) p.category = catOf.get(p.id); }); ctx.photos.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); drawTab();
           close(); toast(`Sorted ${list.length} photo${list.length === 1 ? "" : "s"} into ${res.cats.length} categor${res.cats.length === 1 ? "y" : "ies"}`); if (ctx.R.shared) publishSoon(); }
         catch (e) { ctx.sortUndo = null; b.disabled = false; b.textContent = "Try again"; toast("Couldn’t save — check your connection"); }
       };
