@@ -195,7 +195,12 @@ export function plan(photos, opts = {}) {
   const tops = new Map(); topCands.forEach(q => { const i = bldOf(q), cur = tops.get(i), c = centers[i], dist = q.x != null && c ? Math.hypot(q.x - c.x, q.y - c.y) : 0, sc = q.f.gray - dist / 200; if (!cur || sc > cur.sc) tops.set(i, { q, sc }); });
   const topSet = new Set([...tops.values()].map(v => v.q));
   // the top view is normally flown right over the middle of the house: use it as the centre
-  if (res) { const tq = [...topSet][0]; if (tq && tq.x != null) centers[0] = { x: tq.x, y: tq.y }; }
+  // …but a high top view can be off to one side, so when there are enough roof photos the middle of the spots they were aimed at wins
+  if (res) { const tq = [...topSet][0]; if (tq && tq.x != null) centers[0] = { x: tq.x, y: tq.y };
+    const aims = P.filter(q => q.roof && q.tx != null && (!isFinite(q.g.pitch) || q.g.pitch <= -35)), pct = (a, f) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.max(0, Math.round(f * (s.length - 1))))]; };
+    if (aims.length >= 6) { const xs = aims.map(q => q.tx), ys = aims.map(q => q.ty), bx = (pct(xs, .1) + pct(xs, .9)) / 2, by = (pct(ys, .1) + pct(ys, .9)) / 2;
+      if (pct(xs, .9) - pct(xs, .1) > 5 || pct(ys, .9) - pct(ys, .1) > 5) centers[0] = { x: bx, y: by }; } }
+  if (res && frontQ && frontQ.x != null) front = bearing(frontQ.x - centers[0].x, frontQ.y - centers[0].y); // the front, measured from the better middle
   // 1) what kind of photo each one is, from the rules
   for (const q of P) {
     if (topSet.has(q)) { q.kind = "top"; q.why = "Straight down, whole roof in view"; continue; }
@@ -220,7 +225,8 @@ export function plan(photos, opts = {}) {
   const roofKinds = new Set(["slope", "closeup", "square"]);
   for (const q of P) { if (q.kind !== "metals" && q.kind !== "flashing") continue; const t = tgtB(q); if (!t) continue;
     const lm = learned.element && learned.element !== "aim" && SIDE_FN[learned.element](q) != null ? learned.element : null;
-    q.face = lm ? SIDE_FN[lm](q) : t.b; q.faceWhy = lm ? `going by ${SIDE_WHY[lm]} — your corrections showed that works best for vents and pipes` : `aimed at the ${dirName(t.b)} part of the roof`; if (t.d < 2.5) q.check = "Aimed close to the middle of the roof — check which side it's on"; }
+    const nearMid = !lm && t.d < 4.5 && byFace(q) != null; if (nearMid) { q.face = byFace(q); q.faceWhy = `aimed near the middle of the roof (${t.d.toFixed(1)} m), so going by the way the camera faced: the side it looked at faces ${dirName(q.face)}`; if (t.d < 2.5 && angDiff(q.face, t.b) > 90) q.check = "Aimed at the middle of the roof — check which side it's on"; continue; }
+    q.face = lm ? SIDE_FN[lm](q) : t.b; q.faceWhy = lm ? `going by ${SIDE_WHY[lm]} — your corrections showed that works best for vents and pipes` : `aimed at the ${dirName(t.b)} part of the roof`; if (angled(q) && angDiff(t.b, byFace(q)) > 120) q.check = "The spot it was aimed at and the way the camera faced point to different sides — check which side it's on"; }
   const seq = P.filter(q => roofKinds.has(q.kind) && q.t && faceOf(q) != null).sort((a, b) => a.t - b.t), runs = [];
   for (const q of seq) { const r = runs[runs.length - 1], last = r && r[r.length - 1];
     if (last && q.t - last.t <= 25000 && (!angled(q) || !angled(last) || angDiff(q.g.yaw, last.g.yaw) <= 35)) r.push(q); else runs.push([q]); }
