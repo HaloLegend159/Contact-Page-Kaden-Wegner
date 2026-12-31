@@ -50,8 +50,8 @@ async function getModel(cfg) {
   if (model && modelName === name) return model;
   const app = fbApp(); if (!app) throw new Error("Firebase isn't set up");
   if (!cfg.aiSiteKey) throw Object.assign(new Error("Add your reCAPTCHA site key in Settings → AI photo sorting first"), { code: "no-key" });
-  const [{ initializeAppCheck, ReCaptchaEnterpriseProvider }, { getAI, getGenerativeModel, GoogleAIBackend, Schema }] = await Promise.all([import(V + "firebase-app-check.js"), import(V + "firebase-ai.js")]);
-  if (!window._sgAppCheck) window._sgAppCheck = initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(cfg.aiSiteKey.trim()), isTokenAutoRefreshEnabled: true });
+  const [{ initializeAppCheck, ReCaptchaEnterpriseProvider, ReCaptchaV3Provider }, { getAI, getGenerativeModel, GoogleAIBackend, Schema }] = await Promise.all([import(V + "firebase-app-check.js"), import(V + "firebase-ai.js")]);
+  if (!window._sgAppCheck) window._sgAppCheck = initializeAppCheck(app, { provider: cfg.aiKeyType === "v3" ? new ReCaptchaV3Provider(cfg.aiSiteKey.trim()) : new ReCaptchaEnterpriseProvider(cfg.aiSiteKey.trim()), isTokenAutoRefreshEnabled: true });
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   const schema = Schema.object({ properties: { photos: Schema.array({ items: Schema.object({ properties: {
     n: Schema.number(), type: Schema.enumString({ enum: Object.keys(AI_TYPES) }), roof_facing: Schema.enumString({ enum: ["toward", "away", "unclear"] }),

@@ -161,6 +161,7 @@ function renderSettings(el) {
   <section class="card" id="aiCard"><div class="card-h"><h2>AI photo sorting</h2><button class="btn sm" id="aiTest">Test AI</button></div><div class="card-b">
    <p style="margin:0 0 8px">Auto-sort can ask Google's Gemini AI what's in each photo (vent, flashing, skylight, chimney, gutter, test square…) and which way the roof in it faces. Sides still come from your flight data. Each photo is looked at once and the answer is saved, so re-sorting costs nothing. Expect about 1–2¢ per job.</p>
    <div class="grid2">${f("aiSiteKey", "reCAPTCHA Enterprise site key", { ph: "from step 2 below" })}${f("aiModel", "AI model <small>(leave blank for the cheapest)</small>", { ph: DEFAULT_MODEL })}</div>
+   <label class="f" style="max-width:420px">Key type <small>(must match what you picked in App Check)</small><select class="in" data-s="aiKeyType"><option value="">reCAPTCHA Enterprise</option><option value="v3" ${S().aiKeyType === "v3" ? "selected" : ""}>reCAPTCHA v3</option></select></label>
    <div id="aiRes"></div>
    <details class="more" ${S().aiSiteKey ? "" : "open"}><summary>How to turn it on (about 10 minutes, one time)</summary><ol class="steps">
     <li>Open <a href="https://console.firebase.google.com/project/${esc(firebaseConfig.projectId)}/ailogic" target="_blank" rel="noopener">Firebase console → AI Logic</a>, click <b>Get started</b>, choose <b>Gemini Developer API</b>, and finish the steps. You're already on the Blaze plan, so it uses pay-as-you-go pricing.</li>
