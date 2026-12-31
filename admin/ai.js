@@ -5,8 +5,12 @@ import { fbApp } from "../portal/fb.js";
 
 const V = "https://www.gstatic.com/firebasejs/13.5.1/";
 export const AI_VERSION = 1;                 // bump to make every photo get looked at again
-export const DEFAULT_MODEL = "gemini-2.5-flash-lite";
-const FALLBACK_MODEL = "gemini-3.1-flash-lite";
+export const DEFAULT_MODEL = "gemini-3.1-flash-lite";
+// tried in order when Google retires a model ("no longer available")
+const CHAIN = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
+const SPOT_CHAIN = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+const gone = e => /404|not found|no longer available|unsupported model|is not available|not supported/i.test(String(e?.message || e));
+const nextIn = (chain, cur) => { const i = chain.indexOf(cur); return i >= 0 && i < chain.length - 1 ? chain[i + 1] : null; };
 const PER_REQUEST = 6;                       // photos per request: fewer requests, same answers
 
 export const AI_TYPES = {
@@ -88,7 +92,7 @@ export async function tagPhotos(photos, cfg, { onTag, onProg, signal } = {}) {
         failed += g.filter(p => !p.aiTag || p.aiTag.v !== AI_VERSION).length; return;
       } catch (e) {
         const msg = String(e?.message || e), code = e?.code || "";
-        if (/not found|404|unsupported model|is not available/i.test(msg) && modelName !== FALLBACK_MODEL && !cfg.aiModel) { model = null; m = await getModel({ ...cfg, aiModel: FALLBACK_MODEL }); continue; }
+        if (gone(e) && !cfg.aiModel && nextIn(CHAIN, modelName)) { model = null; m = await getModel({ ...cfg, aiModel: nextIn(CHAIN, modelName) }); continue; }
         if (/app.?check|appcheck|403|permission|API key|billing|not been used|disabled/i.test(msg + code)) { fatal = e; return; }
         if (tries < 4 && /429|quota|rate|resource.?exhausted|503|overloaded|unavailable|fetch/i.test(msg)) { await wait(2500 * 2 ** tries); continue; }
         failed += g.length; return;
@@ -103,8 +107,9 @@ export async function tagPhotos(photos, cfg, { onTag, onProg, signal } = {}) {
 
 /* one quick request to check everything is switched on */
 export async function testAI(cfg) {
-  const m = await getModel(cfg); const cv = document.createElement("canvas"); cv.width = cv.height = 64; const c = cv.getContext("2d"); c.fillStyle = "#777"; c.fillRect(0, 0, 64, 64);
-  const r = await m.generateContent([{ text: "Photo 1:" }, { inlineData: { data: cv.toDataURL("image/jpeg").split(",")[1], mimeType: "image/jpeg" } }]);
+  let m = await getModel(cfg); const cv = document.createElement("canvas"); cv.width = cv.height = 64; const c = cv.getContext("2d"); c.fillStyle = "#777"; c.fillRect(0, 0, 64, 64);
+  const part = [{ text: "Photo 1:" }, { inlineData: { data: cv.toDataURL("image/jpeg").split(",")[1], mimeType: "image/jpeg" } }]; let r;
+  for (;;) { try { r = await m.generateContent(part); break; } catch (e) { const nx = !cfg.aiModel && nextIn(CHAIN, modelName); if (gone(e) && nx) { model = null; m = await getModel({ ...cfg, aiModel: nx }); continue; } throw e; } }
   return { model: modelName, ok: !!JSON.parse(r.response.text() || "{}").photos };
 }
 
@@ -113,7 +118,7 @@ export async function testAI(cfg) {
    together with up to 6 close-ups. The AI finds the spot each close-up shows and says which way that roof surface slopes down.
    Sides then come from the roof itself, not from the angle the photo was taken at. */
 export const SPOT_VERSION = 1;
-export const SPOT_MODEL = "gemini-2.5-flash";       // a slightly stronger model for this — only a handful of photos per job
+export const SPOT_MODEL = SPOT_CHAIN[0];       // a slightly stronger model for this — only a handful of photos per job
 const SPOT_PER = 6, DIRS8 = ["up", "up_right", "right", "down_right", "down", "down_left", "left", "up_left"];
 const SPOT_PROMPT = `Image A is a drone photo looking straight down at a house roof. Image A's "up" is NOT north.
 Each numbered yellow dot in image A is where the drone was when it took close-up photo of that number, and the red arrow from the dot shows the direction the camera was pointing. A red ring instead of an arrow means the camera pointed straight down, so the close-up shows the roof right under the dot.
@@ -156,12 +161,12 @@ export async function spotPhotos(top, items, cfg, { onSpot, onProg } = {}) {
   // dots in one request are kept apart so the AI can't mix them up
   const groups = [], left = [...todo]; while (left.length) { const g = []; for (let i = 0; i < left.length && g.length < SPOT_PER; i++) { const it = left[i]; if (g.every(o => Math.hypot(o.pos.x - it.pos.x, (o.pos.y - it.pos.y) * .56) > .08)) { g.push(it); left.splice(i--, 1); } } groups.push(g); }
   let done = 0, failed = 0; onProg && onProg(0, todo.length); if (!todo.length) return { asked: 0, failed: 0 };
-  const m = await getSpotModel(cfg);
+  let m = await getSpotModel(cfg);
   for (const g of groups) {
     try {
       const parts = [{ text: "Image A:" }, { inlineData: { data: await topCanvas(top, g), mimeType: "image/jpeg" } }];
       for (let k = 0; k < g.length; k++) parts.push({ text: `Close-up photo ${k + 1}:` }, { inlineData: { data: await photoB64(g[k].p), mimeType: "image/jpeg" } });
-      let res; for (let t = 0; ; t++) { try { res = await m.generateContent(parts); break; } catch (e) { if (t < 3 && /429|quota|rate|exhausted|503|overloaded|unavailable/i.test(String(e?.message || e))) { await wait(3000 * 2 ** t); continue; } throw e; } }
+      let res; for (let t = 0; ; t++) { try { res = await m.generateContent(parts); break; } catch (e) { if (gone(e) && !cfg.aiSpotModel && nextIn(SPOT_CHAIN, spotName)) { spotModel = null; m = await getSpotModel({ ...cfg, aiSpotModel: nextIn(SPOT_CHAIN, spotName) }); t--; continue; } if (t < 3 && /429|quota|rate|exhausted|503|overloaded|unavailable/i.test(String(e?.message || e))) { await wait(3000 * 2 ** t); continue; } throw e; } }
       (JSON.parse(res.response.text() || "{}").photos || []).forEach(o => { const it = g[(o.n || 0) - 1]; if (!it) return; const di = DIRS8.indexOf(o.downhill);
         const spot = { v: SPOT_VERSION, top: top.id, x: +o.x || 0, y: +o.y || 0, down: di >= 0 ? di * 45 : null, conf: Math.max(0, Math.min(1, +o.confidence || 0)), note: String(o.note || "").slice(0, 80), model: spotName };
         it.p.aiSpot = spot; onSpot && onSpot(it.p, spot); });
